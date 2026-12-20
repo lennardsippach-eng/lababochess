@@ -122,8 +122,8 @@ route("/", (el, sid) => {
     const k = Object.keys(RT).find(k => R.tasks[k] && (R.done[k] || 0) < R.tasks[k]);
     if (!k) return toast("Alles erledigt für heute!");
     const src = source(R.course);
-    if (k === "learn" && src) { const nx = src.ex.findIndex((_, i) => !exState(src.id, i)); go(nx >= 0 ? `/uebung/${src.id}/${nx}` : `/ueben/${src.id}`); }
-    else if (k === "review") go(dueCount() ? "/wiederholen" : src ? `/ueben/${src.id}` : "/kurse");
+    if (k === "learn" && src) { const nx = src.ex.findIndex((_, i) => !exState(src.id, i)); go(`/lektion/${src.id}`); }
+    else if (k === "review") go(dueCount() ? "/wiederholen" : src ? `/lektion/${src.id}` : "/kurse");
     else if (k === "puzzles") go("/puzzles"); else if (k === "defend") go("/verteidigung");
     else go(src && src.type !== "s" ? `/duell/${src.id}` : "/duell");
   };

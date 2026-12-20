@@ -91,35 +91,23 @@ function videoBoard(host, moves, side, sid, o = {}) {
 route("/kurs/:id", (el, sid, id) => {
   const src = source(id); if (!src) return go("/kurse");
   const p = prog(id), t = today();
-  const mode = S._km || "learn";
   const n = src.ex.length, d = learnedCount(src), due = dueList(id).length;
   const chapters = []; src.ex.forEach((e, i) => { let c = chapters[chapters.length - 1]; if (!c || c.name !== e.c) chapters.push(c = {name: e.c, items: []}); c.items.push(i); });
   const next = src.ex.findIndex((_, i) => !p.ex[i]);
   el.innerHTML = `<div class="ph">${backBtn(src.type === "s" ? "#/studien" : "#/kurse")}<div class="grow"><span class="pill">${esc(src.eco)}</span> <span class="pill mut">${src.side === "w" ? "Weiß" : "Schwarz"}</span></div>${counters()}</div>
     <div class="course-head"><div class="card" style="padding:12px"><div id="cVideo"></div></div>
     <div><h1 style="font-size:clamp(26px,3.4vw,36px);font-weight:800">${esc(src.name)}</h1><p class="mut" style="margin:10px 0 16px">${esc(src.desc)}</p>
-      <div class="row" style="gap:20px;margin-bottom:12px"><div><div class="num">${n}</div><span class="mut small">Übungen</span></div><div><div class="num">${pct(d, n)} %</div><span class="mut small">Fortschritt</span></div><div><div class="num">${p.prac.n ? pct(p.prac.ok, p.prac.n) + " %" : "–"}</div><span class="mut small">Genauigkeit beim Üben</span></div></div>
+      <div class="row" style="gap:20px;margin-bottom:12px"><div><div class="num">${n}</div><span class="mut small">Varianten</span></div><div><div class="num">${pct(d, n)} %</div><span class="mut small">Fortschritt</span></div><div><div class="num">${p.prac.n ? pct(p.prac.ok, p.prac.n) + " %" : "–"}</div><span class="mut small">Genauigkeit beim Üben</span></div></div>
       <div class="bar" style="margin-bottom:18px"><i style="width:${pct(d, n)}%"></i></div>
-      <div class="tabs" id="cMode"><button data-m="learn" class="${mode === "learn" ? "on" : ""}">Lernen <span class="pill mut">${d}/${n}</span></button><button data-m="prac" class="${mode === "prac" ? "on" : ""}">Üben <span class="pill mut">${d}</span></button><button data-m="rev" class="${mode === "rev" ? "on" : ""}">Wiederholen <span class="pill ${due ? "bad" : "mut"}">${due}</span></button></div>
-      <p class="mut small" style="margin-top:10px" id="cModeTxt"></p>
+      <p class="mut small" style="margin-top:10px">Jede Lektion spielt den Kurs gegen einen Gegner, der wie echte Spieler zieht. Neue Varianten kommen nach und nach dazu, fällige werden wiederholt. Nach der Theorie spielst du gegen einen Bot weiter.${due ? ` <b>${due} Varianten sind heute fällig.</b>` : ""}</p>
       ${src.type === "s" ? `<a class="link" href="#/studie/${src.study.id}" style="margin-top:6px">${ic("pen")} Studie bearbeiten</a>` : ""}</div></div>
     <div class="path" id="cPath">${chapters.map((c, ci) => `<div class="chap"><small>KAPITEL ${ci + 1}</small><b>${esc(c.name)}</b></div>
       ${c.items.map((i, k) => { const e = p.ex[i]; const cls = e ? "done" : i === next ? "cur" : "";
-        return `<a class="node l${k % 4} ${cls}" href="#/uebung/${id}/${i}"><span class="orb">${ic(e ? "check" : i === next ? "play" : "cap")}${e && e.due <= t ? `<span class="due">!</span>` : ""}</span><span><b>${esc(src.ex[i].n)}</b><small>${src.ex[i].l.split(" ").length} Halbzüge${e ? ` · nächste Wiederholung ${e.due <= t ? "heute" : "in " + daysBetween(t, e.due) + " Tg."}` : ""}</small></span></a>`; }).join("")}
-      <a class="node l${c.items.length % 4} play${p.play[ci] ? " done" : ""}" href="#/kurs-spiel/${id}/${ci}"><span class="orb">${ic("sword")}</span><span><b>Spiel die Stellung</b><small>Gegen den Bot aus der Endstellung von Kapitel ${ci + 1} · 30 XP</small></span></a>`).join("")}</div>
+        return `<div class="node l${k % 4} ${cls}"><span class="orb">${ic(e ? "check" : i === next ? "play" : "cap")}${e && e.due <= t ? `<span class="due">!</span>` : ""}</span><span><b>${esc(src.ex[i].n)}</b><small>${e ? `gelernt · nächste Wiederholung ${e.due <= t ? "heute" : "in " + daysBetween(t, e.due) + " Tg."}` : "noch offen"}</small></span></div>`; }).join("")}`).join("")}</div>
     <div class="dock"><button class="btn pri big" id="cGo">Starten</button></div>`;
   const vid = videoBoard($("#cVideo"), (src.main || src.ex[0]?.l || "").split(" ").filter(Boolean), src.side, sid);
-  const setMode = m => {
-    S._km = m; $$("#cMode button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
-    $("#cModeTxt").textContent = m === "learn" ? (next < 0 ? "Alles gelernt. Wiederhole oder übe weiter." : "Neue Übungen der Reihe nach: erst ansehen, dann selbst ziehen.")
-      : m === "prac" ? (d ? "Fünf zufällige gelernte Übungen ohne Hilfe. Der Gegner wählt verschiedene Varianten." : "Lerne zuerst mindestens eine Übung.")
-      : (due ? `${due} Übungen sind heute fällig.` : "Heute ist nichts fällig. Gut gemacht!");
-    const b = $("#cGo"); b.disabled = (m === "prac" && !d) || (m === "rev" && !due) || (m === "learn" && !n);
-    b.textContent = m === "learn" ? (next < 0 ? "Erste Übung wiederholen" : d ? "Weiterlernen" : "Starten") : m === "prac" ? "Üben starten" : "Wiederholen starten";
-  };
-  $("#cMode").onclick = e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.m); };
-  $("#cGo").onclick = () => { const m = S._km || "learn"; go(m === "learn" ? `/uebung/${id}/${Math.max(0, next)}` : m === "prac" ? `/ueben/${id}` : `/wiederholen/${id}`); };
-  setMode(mode);
+  $("#cGo").textContent = d ? "Nächste Lektion" : "Erste Lektion starten";
+  $("#cGo").onclick = () => go(`/lektion/${id}`);
   const cur = $("#cPath .node.cur"); if (cur && d) setTimeout(() => cur.scrollIntoView({block: "center", behavior: "smooth"}), 300);
   return () => vid.stop();
 }, "kurse");
@@ -135,7 +123,7 @@ class LineRunner {
       if (!alive(o.sid)) return null;
       const want = new Chess(g.fen()).move(moves[i]);
       if (!want) break;
-      if (g.turn() !== side) { await sleep(o.oppDelay ?? 550); if (!alive(o.sid)) return null; const r = g.move(moves[i]); bd.set(g, r, true); o.onOpp && o.onOpp(r, g); continue; }
+      if (g.turn() !== side) { await sleep(o.oppDelay ?? 550); if (!alive(o.sid)) return null; const before = g.fen(); const r = g.move(moves[i]); r.before = before; bd.set(g, r, true); o.onOpp && o.onOpp(r, g); continue; }
       let wrong = 0;
       o.onTurn && o.onTurn(myIdx, want, g);
       if (hint === "arrow") { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); }
@@ -143,7 +131,7 @@ class LineRunner {
         const m = await new Promise(res => { this.pending = res; }); this.pending = null;
         if (!alive(o.sid)) return null;
         const t = new Chess(g.fen()).move(m);
-        if (t && sameMove(t, want)) { const r = g.move(m); bd.arrows = []; bd.marks = []; bd.set(g, r, true); o.onGood && o.onGood(myIdx, r, g, wrong); break; }
+        if (t && sameMove(t, want)) { const before = g.fen(); const r = g.move(m); r.before = before; bd.arrows = []; bd.marks = []; bd.set(g, r, true); o.onGood && o.onGood(myIdx, r, g, wrong); break; }
         wrong++; mistakes++; bd.marks = [[m.to, "bad"]]; bd.render(); bd.shake(); o.onBad && o.onBad(myIdx, wrong, !!t, want);
         if (hint === "after2" && wrong >= 2) { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); }
         setTimeout(() => { if (alive(o.sid)) { bd.marks = []; bd.render(); } }, 550);
@@ -157,9 +145,24 @@ const coachImg = `<img src="pieces/wN.svg" alt="">`;
 const myMoveCount = (moves, side) => { const g = new Chess(); let n = 0; for (const m of moves) { if (g.turn() === side) n++; if (!g.move(m)) break; } return n; };
 function exShell(el, src, title, sub) {
   el.innerHTML = `<div class="ph">${backBtn("#/kurs/" + src.id, "Zurück zum Kurs")}<div class="grow"><span class="pill">${esc(src.name)}</span><h1 style="font-size:clamp(20px,2.6vw,28px);margin-top:6px">${esc(title)}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}</div>${counters()}</div>
+   <div class="vname" id="xVar" hidden><small>Variante</small><b></b></div>
    <div class="play"><div><div class="board-wrap" id="xBoard"></div><div class="steps" id="xSteps"></div></div>
-   <div class="panel"><div class="coach">${coachImg}<div class="bubble" id="xSay"></div></div><div class="status" id="xSt"></div><div class="moves" id="xMoves"></div><div class="row" style="flex-wrap:wrap" id="xCtl"></div></div></div>`;
+   <div class="panel"><div class="coach">${coachImg}<div class="bubble" id="xSay"></div></div><div class="status" id="xSt"></div><div class="stats" id="xStats"></div><div class="moves" id="xMoves"></div><div class="row" style="flex-wrap:wrap" id="xCtl"></div></div></div>`;
 }
+/* ---------- Was Spieler hier spielen (Lichess-Partien) ---------- */
+const STAT = typeof STATS !== "undefined" ? STATS : {};
+const statOf = fen => STAT[posKey(fen)] || null;
+const statPct = (fen, san) => { const s = statOf(fen); const m = s && s.slice(1).find(x => x[0] === san); return m ? m[1] / 10 : 0; };
+// fen: Stellung vor dem Zug, san: gespielter Zug, book: Züge aus dem Kurs
+function showStats(fen, san, book = []) {
+  const x = $("#xStats"); if (!x) return; const s = statOf(fen);
+  const who = new Chess(fen).turn() === "w" ? "Weiß" : "Schwarz";
+  if (!s) { x.innerHTML = `<div class="st-h">Was ${who} hier spielt</div><p class="mut small">Zu selten gespielt für eine Statistik.</p>`; return; }
+  const rows = s.slice(1); if (san && !rows.some(r => r[0] === san)) rows.push([san, 0]);
+  x.innerHTML = `<div class="st-h">Was ${who} hier spielt <span class="mut">· ${s[0].toLocaleString("de-DE")} Partien</span></div>` + rows.map(([m, p]) =>
+    `<div class="st-r${m === san ? " on" : ""}"><b>${esc(deSan(m))}</b><span class="st-b"><i style="width:${Math.max(1.5, p / 10)}%"></i></span><span>${p ? (p / 10).toFixed(p < 100 ? 1 : 0) : "<1"} %</span>${book.includes(m) ? `<span class="pill mut">Kurs</span>` : ""}</div>`).join("");
+}
+function showVar(g, fallback) { const v = $("#xVar"); if (!v) return; const n = nameForLine(g.history()) || fallback; v.hidden = !n; v.querySelector("b").textContent = n || ""; }
 const say = (t, cls = "") => { const b = $("#xSay"); if (b) { b.textContent = t; b.className = "bubble " + cls; } };
 const stat = (t, cls = "") => { const b = $("#xSt"); if (b) { b.textContent = t; b.className = "status " + cls; } };
 function steps(n, cur, st) { const s = $("#xSteps"); if (!s) return; s.innerHTML = Array.from({length: n}, (_, i) => `<i class="${st[i] || (i === cur ? "cur" : "")}">${i + 1}</i>`).join(""); }
@@ -183,9 +186,9 @@ route("/uebung/:id/:i", async (el, sid, id, iStr) => {
   const st = [];
   const run = new LineRunner(board, {side, sid,
     onTurn: (k, want, g) => { steps(N, k, st); moveList(g); },
-    onOpp: (r, g) => moveList(g),
+    onOpp: (r, g) => { moveList(g); showStats(r.before, r.san); showVar(g); },
     onBad: (k, w, legal) => { st[k] = "err"; steps(N, k, st); say(legal ? (w >= 2 ? "Folge dem Pfeil." : "Nicht ganz. Versuch es noch einmal.") : "Das ist kein legaler Zug.", "bad"); },
-    onGood: (k, r, g, w) => { if (!w) st[k] = "done"; steps(N, k + 1, st); moveList(g); },
+    onGood: (k, r, g, w) => { if (!w) st[k] = "done"; steps(N, k + 1, st); moveList(g); showStats(r.before, r.san); showVar(g); },
   });
   // 2) Zeigen: mit Pfeil und Erklärung
   ctl.innerHTML = nav; wireNav(); stat("Runde 1 · Mit Pfeilen");
@@ -220,9 +223,9 @@ async function session(el, sid, src, items, kind) {
     steps(N, 0, st); say(kind === "rev" ? "Spiel die Linie aus dem Gedächtnis." : "Der Gegner wählt eine Variante. Antworte richtig."); stat(`${title} · ${k + 1}/${total}`);
     $("#xCtl").innerHTML = `<div class="bar" style="flex:1"><i style="width:${pct(k, total)}%"></i></div>`;
     const run = new LineRunner(bd, {side: s.side, sid, oppDelay: 400,
-      onTurn: (j, w, g) => { steps(N, j, st); moveList(g); }, onOpp: (r, g) => moveList(g),
+      onTurn: (j, w, g) => { steps(N, j, st); moveList(g); }, onOpp: (r, g) => { moveList(g); showStats(r.before, r.san); showVar(g); },
       onBad: (j, w, legal) => { st[j] = "err"; steps(N, j, st); say(w >= 2 ? "Hinweis: folge dem Pfeil." : legal ? "Falsch. Noch ein Versuch." : "Kein legaler Zug.", "bad"); },
-      onGood: (j, r, g, w) => { if (!w) st[j] = "done"; steps(N, j + 1, st); moveList(g); if (!w) say("Richtig.", "ok"); }});
+      onGood: (j, r, g, w) => { if (!w) st[j] = "done"; steps(N, j + 1, st); moveList(g); showStats(r.before, r.san); showVar(g); if (!w) say("Richtig.", "ok"); }});
     const r = await run.run(moves, "after2"); if (!r || !alive(sid)) return;
     const good = r.mistakes === 0; if (good) ok++;
     if (kind === "rev") { srsReview(it.id, it.i, good); onboard("review"); routineTick("review"); }
@@ -259,11 +262,99 @@ route("/wiederholen", (el, sid) => {
   const upcoming = []; for (let k = 1; k <= 7; k++) { const d = addDays(today(), k); let n = 0; for (const id in S.courses) for (const i in S.courses[id].ex) if (S.courses[id].ex[i].due === d) n++; upcoming.push([d, n]); }
   el.innerHTML = `<div class="ph"><div class="grow"><h1>Wiederholung</h1><p class="sub">Verteiltes Wiederholen: was du gut kannst, kommt seltener dran.</p></div>${counters()}</div>
     <div class="g3"><div class="card"><span class="mut small">Heute fällig</span><div class="num">${due.length}</div></div><div class="card"><span class="mut small">Gedächtnis</span><div class="num">${mem} %</div><div class="bar thin" style="margin-top:8px"><i style="width:${mem}%"></i></div></div><div class="card"><span class="mut small">Gelernte Übungen</span><div class="num">${Object.values(S.courses).reduce((a, c) => a + Object.keys(c.ex).length, 0)}</div></div></div>
-    <div style="margin:22px 0"><button class="btn pri big" id="wGo" ${due.length ? "" : "disabled"}>${due.length ? `Mein Gedächtnis stärken (${Math.min(20, due.length)})` : "Heute ist nichts fällig"}</button></div>
-    <div class="g2"><div class="card"><h3>Fällig nach Kurs</h3><div class="list" style="margin-top:10px">${Object.keys(per).map(id => `<a class="kv" href="#/wiederholen/${id}"><span>${esc(source(id).name)}</span><b>${per[id]}</b></a>`).join("") || `<p class="mut">Nichts fällig.</p>`}</div></div>
+    <div style="margin:22px 0"><button class="btn pri big" id="wGo" ${due.length ? "" : "disabled"}>${due.length ? "Mein Gedächtnis stärken" : "Heute ist nichts fällig"}</button></div>
+    <div class="g2"><div class="card"><h3>Fällig nach Kurs</h3><div class="list" style="margin-top:10px">${Object.keys(per).map(id => `<a class="kv" href="#/lektion/${id}"><span>${esc(source(id).name)}</span><b>${per[id]}</b></a>`).join("") || `<p class="mut">Nichts fällig.</p>`}</div></div>
     <div class="card"><h3>Die nächsten 7 Tage</h3><div class="list" style="margin-top:10px">${upcoming.map(([d, n]) => `<div class="kv"><span>${new Date(d + "T12:00").toLocaleDateString("de-DE", {weekday: "long", day: "numeric", month: "short"})}</span><b>${n}</b></div>`).join("")}</div></div></div>`;
-  $("#wGo").onclick = () => session(el, sid, null, due.slice(0, 20), "rev");
+  // Wiederholt wird in der Lektion des Kurses mit den meisten fälligen Varianten
+  $("#wGo").onclick = () => go("/lektion/" + Object.keys(per).sort((a, b) => per[b] - per[a])[0]);
 }, "wdh");
+
+/* ---------- Variantentraining: Gegner wählt wie echte Spieler, danach Bot ---------- */
+// Der Kurs als Baum: alle Übungslinien, die mit der bisherigen Zugfolge beginnen.
+function bookNext(src, hist) {
+  const pre = hist.length ? hist.join(" ") + " " : "", out = new Map();
+  src.ex.forEach((e, i) => { if (!(e.l + " ").startsWith(pre)) return; const m = e.l.split(" ")[hist.length]; if (!m) return;
+    const o = out.get(m) || {n: 0, open: 0, due: 0}; o.n++; const st = exState(src.id, i); if (!st) o.open++; else if (st.due <= today()) o.due++; out.set(m, o); });
+  return out; // Zug -> {n: Linien, open: noch nicht gelernt, due: heute fällig}
+}
+function pickOpp(src, g, hist) {
+  const opts = [...bookNext(src, hist)];
+  // echte Häufigkeit; Fälliges und Neues zuerst, damit pro Lektion eine neue Variante dazukommt
+  const w = opts.map(([m, o]) => Math.max(2, statPct(g.fen(), m)) * (o.due ? 30 : o.open ? 15 : 1));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < opts.length; k++) if ((r -= w[k]) <= 0) return opts[k][0];
+  return opts[0]?.[0] || null;
+}
+route("/lektion/:id", async (el, sid, id) => {
+  const src = source(id); if (!src || !src.ex.length) return go("/kurse");
+  const side = src.side, p = prog(id); p.seen = p.seen || {};
+  const elo = clamp(duelElo(id) + Math.round((Math.random() - .5) * 400), 400, 2600);
+  const bot = BOTS.reduce((a, b) => Math.abs(b[1] - elo) < Math.abs(a[1] - elo) ? b : a);
+  p.lessons = p.lessons || 0;
+  exShell(el, src, `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt · danach gegen ${esc(bot[0])} (${elo})`);
+  const g = new Chess(), hist = []; let mistakes = 0, newMoves = 0, pending = null, my = 0;
+  const bd = new Board($("#xBoard"), {flip: side === "b", game: g, side, movable: () => !!pending, onMove: m => pending && pending(m)});
+  const ctl = $("#xCtl"); ctl.innerHTML = `<button class="btn" id="xRe">Neu starten</button>`; $("#xRe").onclick = () => render();
+  const upd = () => { moveList(g); showVar(g, src.name); };
+  const wait = () => new Promise(res => { pending = res; });
+  say("Der Gegner wählt seine Züge so oft, wie echte Spieler sie wählen. Antworte mit deinem Repertoire."); stat("Buch");
+  upd(); await sleep(500);
+  // 1) Buchphase
+  for (;;) {
+    if (!alive(sid)) return;
+    const nx = bookNext(src, hist); if (!nx.size) break;
+    const before = g.fen();
+    if (g.turn() !== side) {
+      const m = pickOpp(src, g, hist); await sleep(450); if (!alive(sid)) return;
+      const r = g.move(m); hist.push(r.san); bd.set(g, r, true); showStats(before, r.san, [...nx.keys()]); upd();
+      const pc = statPct(before, r.san); stat(pc ? `${deSan(r.san)} · ${pc.toFixed(pc < 10 ? 1 : 0)} % der Spieler wählen das` : `${deSan(r.san)} · seltene Wahl`); continue;
+    }
+    const want = new Chess(before).move([...nx].sort((a, b) => b[1].n - a[1].n)[0][0]);
+    const k = posKey(before), fresh = !p.seen[k]; let wrong = 0;
+    if (fresh) { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); say(explain(g, want)); stat("Neuer Zug · folge dem Pfeil"); }
+    else { say("Welcher Zug gehört in dein Repertoire?"); stat(`Dein Zug · aus dem Kopf`); }
+    for (;;) {
+      const m = await wait(); pending = null; if (!alive(sid)) return;
+      const t = new Chess(g.fen()).move(m);
+      if (t && sameMove(t, want)) break;
+      wrong++; bd.marks = [[m.to, "bad"]]; bd.render(); bd.shake(); say(t ? (wrong >= 2 ? "Folge dem Pfeil." : "Nicht dein Repertoire-Zug. Noch ein Versuch.") : "Kein legaler Zug.", "bad");
+      if (wrong >= 2) { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); }
+      setTimeout(() => { if (alive(sid)) { bd.marks = []; bd.render(); } }, 550);
+    }
+    if (wrong && !fresh) mistakes++; if (fresh) newMoves++; p.seen[k] = 1;
+    const r = g.move(want.san); hist.push(r.san); my++; bd.arrows = []; bd.set(g, r, true); showStats(before, r.san, [...nx.keys()]); upd();
+    if (!fresh && !wrong) say("Richtig.", "ok");
+  }
+  // Gelernte Linien gutschreiben
+  const line = hist.join(" "); let learned = 0;
+  src.ex.forEach((e, i) => { if (!(line + " ").startsWith(e.l + " ")) return; const st = exState(id, i);
+    if (!st) { srsLearn(id, i); learned++; } else if (st.due <= today()) srsReview(id, i, !mistakes); });
+  p.lessons++; p.updated = Date.now(); save(); onboard("learn"); routineTick("learn");
+  if (learned && Object.keys(p.ex).length === src.ex.length) { achieve("course_" + id, "Kurs abgeschlossen: " + src.name, 30); confetti(); }
+  addXP(4 + newMoves * 2 + learned * 5, learned ? `${learned} Variante${learned > 1 ? "n" : ""} gelernt` : "Variante gespielt");
+  if (g.game_over()) { stat("Partie vorbei", "ok"); return end(true, "Die Linie endet mit Partieende."); }
+  // 2) Gegen den Bot weiterspielen
+  const limit = 8; let mine = 0;
+  say(`Ende der Theorie. Jetzt spielt ${bot[0]} (${elo}) frei weiter, jedes Mal anders. Halte die Stellung ${limit} Züge lang.`, "ok"); stat("Engine lädt …");
+  const sideEval = async () => { const r = await Engine.eval(g.fen(), 700); return g.turn() === side ? r.cp : -r.cp; };
+  const startEv = await sideEval(); if (!alive(sid)) return;
+  steps(limit, 0, []);
+  while (!g.game_over() && mine < limit) {
+    if (g.turn() !== side) { stat(`${bot[0]} denkt …`); const u = await botMove(g.fen(), elo, {token: sid}); if (!alive(sid)) return; const before = g.fen(); const r = u && g.move(uciMove(u)); if (!r) break; bd.set(g, r, true); showStats(before, r.san); upd(); continue; }
+    stat(`Dein Zug · noch ${limit - mine}`);
+    const m = await wait(); pending = null; if (!alive(sid)) return;
+    const before = g.fen(); const r = g.move(m); if (!r) continue; mine++; bd.set(g, r, true); showStats(before, r.san); upd(); steps(limit, mine, Array.from({length: mine}, () => "done"));
+  }
+  if (g.in_checkmate()) return end(g.turn() !== side, g.turn() !== side ? "Schachmatt! Stark gespielt." : "Schachmatt verloren.");
+  stat("Bewerte die Stellung …"); const ev = await sideEval(); if (!alive(sid)) return;
+  const ok = ev >= startEv - 150;
+  end(ok, `${ok ? "Stellung gehalten" : "Zu viel verloren"}: ${fmtEval(ev)} (nach der Theorie ${fmtEval(startEv)}).`);
+  function end(ok, t) {
+    pending = null; say(`${t} ${mistakes ? `${mistakes} Repertoire-Fehler.` : "Repertoire fehlerfrei."}`, ok ? "ok" : "bad"); stat(ok ? "Geschafft!" : "Nicht geschafft", ok ? "ok" : "bad");
+    if (ok) addXP(6, null);
+    ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a><button class="btn pri" id="xRe">Nächste Lektion</button>`; $("#xRe").onclick = () => render();
+  }
+}, "kurse");
 
 /* ---------- Kapitel spielen (gegen den Bot) ---------- */
 route("/kurs-spiel/:id/:ch", async (el, sid, id, chS) => {

@@ -14,6 +14,7 @@ route("/spielen", el => {
   const b = S.bot;
   if (S.live) return go("/partie");
   el.innerHTML = `<div class="ph"><div class="grow"><h1>Spiele gegen einen Bot</h1><p class="sub">Deine Partie-Elo: <b>${Math.round(S.elo.r)}</b> · ${S.games.length} Partien</p></div>${counters()}</div>
+    <a class="card tool" href="#/elo-guesser" style="margin-bottom:16px">${ic("target")}<div><h3>Elo Guesser</h3><p class="sub">Spiel gegen einen unbekannten Bot und erfahre danach, welcher chess.com-Elo deine Partie entspricht.</p></div></a>
     <div class="play"><div class="hide-narrow"><div class="board-wrap" id="pB"></div></div><div class="panel">
       <h3>Gegner</h3><div class="list" id="pBots" style="max-height:330px;overflow:auto">${BOTS.map(([n, e, d]) => `<button class="card tool" data-e="${e}" style="padding:10px 12px;${b.elo === e ? "border-color:var(--ac);background:#3b82f61a" : ""}">${avatarHTML(botAvatar(n, e))}<div><h3 style="font-size:15px">${n} <span class="pill mut">${e}</span></h3><p class="sub">${d}</p></div></button>`).join("")}</div>
       <h3>Bedenkzeit</h3><div class="chips" id="pTc">${TCS.map(t => `<button class="chip${b.tc === t[0] ? " on" : ""}" data-v="${t[0]}">${t[0] === "0" ? t[1] : t[0] + " " + t[1]}</button>`).join("")}</div>
@@ -34,7 +35,7 @@ route("/partie", (el, sid) => {
   const tc = tcInfo(L.tc), timed = tc[2] > 0, me = L.color, bc = me === "w" ? "b" : "w";
   const g = playLine(L.moves.map(uciMove));
   el.innerHTML = `<div class="play"><div><div class="board-wrap">
-      <div class="player" id="gTop">${avatarHTML(botAvatar(L.bot, L.elo))}<div><b>${esc(L.bot)}</b> <span class="mut small">(${L.elo})</span><div class="cap" id="capT"></div></div>${timed ? `<div class="clock" id="clk${bc}"></div>` : ""}</div>
+      <div class="player" id="gTop">${avatarHTML(botAvatar(L.bot, L.guess ? 0 : L.elo))}<div><b>${esc(L.bot)}</b> <span class="mut small">(${L.guess ? "?" : L.elo})</span><div class="cap" id="capT"></div></div>${timed ? `<div class="clock" id="clk${bc}"></div>` : ""}</div>
       <div id="gB"></div>
       <div class="player">${avatarHTML()}<div><b>${esc(S.name)}</b> <span class="mut small">(${Math.round(S.elo.r)})</span><div class="cap" id="capB"></div></div>${timed ? `<div class="clock" id="clk${me}"></div>` : ""}</div>
       <div class="under"><button class="ib" id="vFirst" aria-label="Zum Anfang">${ic("first")}</button><button class="ib" id="vPrev" aria-label="Zug zurück ansehen">${ic("prev")}</button><button class="ib" id="vNext" aria-label="Zug vor">${ic("next")}</button><button class="ib" id="vLast" aria-label="Zur aktuellen Stellung">${ic("last")}</button></div></div></div>
@@ -81,13 +82,14 @@ route("/partie", (el, sid) => {
   function finish(res, why) {
     if (over) return; over = true; clearInterval(tick);
     const score = res === "w" ? 1 : res === "d" ? .5 : 0, before = S.elo.r;
-    S.elo.r = clamp(S.elo.r + 32 * (score - eloExp(S.elo.r, L.elo)), 100, 3000); S.elo.n++; S.elo.hist.push([today(), Math.round(S.elo.r)]); if (S.elo.hist.length > 300) S.elo.hist.shift();
+    if (!L.guess) S.elo.r = clamp(S.elo.r + 32 * (score - eloExp(S.elo.r, L.elo)), 100, 3000); if (!L.guess) { S.elo.n++; S.elo.hist.push([today(), Math.round(S.elo.r)]); if (S.elo.hist.length > 300) S.elo.hist.shift(); }
     const e = ecoName(g);
-    const rec = {id: Date.now().toString(36), ts: Date.now(), bot: L.bot, elo: L.elo, color: me, tc: L.tc, res, why, moves: L.moves.slice(), opening: e ? e.name : "", eco: e ? e.eco : "", acc: null, myElo: Math.round(S.elo.r), dElo: Math.round(S.elo.r - before)};
+    const rec = {id: Date.now().toString(36), ts: Date.now(), bot: L.bot, elo: L.elo, color: me, tc: L.tc, res, why, moves: L.moves.slice(), opening: e ? e.name : "", eco: e ? e.eco : "", acc: null, myElo: Math.round(S.elo.r), dElo: Math.round(S.elo.r - before), guess: !!L.guess, realBot: L.realBot};
     S.games.unshift(rec); if (S.games.length > 60) S.games.pop(); S.live = null; save();
     onboard("train"); addXP(res === "w" ? 25 : res === "d" ? 12 : 6, res === "w" ? "Sieg" : null);
     if (res === "w") { confetti(); achieve("beat" + L.elo, `${L.bot} (${L.elo}) besiegt`, Math.round(L.elo / 100)); }
     ui(); $("#gSt").innerHTML = `<span class="${res === "w" ? "ok" : res === "l" ? "bad" : ""}">${res === "w" ? "Gewonnen" : res === "l" ? "Verloren" : "Remis"} · ${why}</span>`;
+    if (L.guess) return go("/elo-guesser/" + rec.id);
     const b = openModal(`<div class="intro"><div class="hero-ic">${ic(res === "w" ? "trophy" : res === "l" ? "flag" : "hand")}</div><h2>${res === "w" ? "Gewonnen!" : res === "l" ? "Verloren" : "Remis"}</h2><p class="mut">${why} · Elo ${Math.round(S.elo.r)} (${rec.dElo >= 0 ? "+" : ""}${rec.dElo})</p>
       <div class="col" style="margin-top:16px"><a class="btn pri big" href="#/partie/${rec.id}">Partie analysieren</a><button class="btn" id="mAgain">Revanche</button><a class="btn ghost" href="#/spielen">Neuer Gegner</a></div></div>`);
     $("#mAgain", b).onclick = () => { const tcI = tcInfo(L.tc); S.live = {bot: L.bot, elo: L.elo, tc: L.tc, color: me === "w" ? "b" : "w", moves: [], clock: {w: tcI[2], b: tcI[2]}, start: Date.now()}; save(); closeModal(); render(); };
@@ -255,3 +257,56 @@ route("/analyse", (el, sid) => {
   addEventListener("keydown", key); draw();
   return () => { removeEventListener("keydown", key); clearTimeout(anaT); anaSeq++; };
 }, "analyse");
+
+/* ---------- Elo Guesser: nach der Partie schätzt Stockfish deine Elo ---------- */
+// Durchschnittlicher Centipawn-Verlust → ungefähre chess.com-Elo (grobe Erfahrungswerte)
+const ACPL_ELO = [[5, 2800], [12, 2500], [20, 2250], [30, 2000], [42, 1750], [55, 1500], [72, 1250], [95, 1000], [130, 750], [180, 500], [260, 300]];
+function eloFromAcpl(a) {
+  if (a <= ACPL_ELO[0][0]) return ACPL_ELO[0][1];
+  for (let i = 1; i < ACPL_ELO.length; i++) { const [x1, y1] = ACPL_ELO[i - 1], [x2, y2] = ACPL_ELO[i]; if (a <= x2) return y1 + (y2 - y1) * (a - x1) / (x2 - x1); }
+  return ACPL_ELO[ACPL_ELO.length - 1][1];
+}
+function guessElo(rec) {
+  const me = rec.color, sg = me === "w" ? 1 : -1, loss = [];
+  for (let i = 0; i < rec.moves.length; i++) if ((i % 2 === 0 ? "w" : "b") === me) loss.push(clamp(sg * (rec.cpW[i] - rec.cpW[i + 1]), 0, 500)); // Ausreißer gedeckelt
+  const acpl = loss.length ? loss.reduce((a, b) => a + b, 0) / loss.length : 100;
+  let elo = eloFromAcpl(acpl);
+  if (rec.res === "w") elo = Math.max(elo, rec.elo - 150); else if (rec.res === "l") elo = Math.min(elo, rec.elo + 250); // Ergebnis zählt leicht mit
+  elo = Math.round(clamp(elo, 100, 2900) / 25) * 25;
+  const spread = loss.length < 12 ? 300 : loss.length < 25 ? 200 : 150;
+  return {elo, lo: Math.max(100, elo - spread), hi: elo + spread, acpl: Math.round(acpl), n: loss.length};
+}
+route("/elo-guesser", el => {
+  if (S.live) return go("/partie");
+  const h = S.guessHist || [], last = h.slice(-5);
+  const avg = last.length ? Math.round(last.reduce((a, x) => a + x.elo, 0) / last.length / 25) * 25 : null;
+  const tc = S.guessTc || "10+0";
+  el.innerHTML = `<div class="ph">${backBtn("#/spielen")}<div class="grow"><h1>Elo Guesser</h1><p class="sub">Spiel eine ganze Partie gegen einen unbekannten Bot. Danach prüft Stockfish jeden Zug und schätzt, welcher chess.com-Elo dein Spiel entspricht.</p></div>${counters()}</div>
+    <div class="g2"><div class="card"><h3>Neue Partie</h3><p class="mut small" style="margin:6px 0 12px">Gegner und Farbe werden zufällig gewählt. Wer der Bot war, erfährst du erst am Ende.</p>
+      <div class="mut small">Bedenkzeit</div><div class="chips" id="eTc" style="margin:8px 0 18px">${TCS.map(t => `<button class="chip${tc === t[0] ? " on" : ""}" data-v="${t[0]}">${t[0] === "0" ? t[1] : t[0] + " " + t[1]}</button>`).join("")}</div>
+      <button class="btn pri big wide" id="eGo">Partie starten</button></div>
+    <div class="card"><h3>Deine Schätzungen</h3>${avg ? `<div class="num" style="margin:8px 0">${avg}</div><p class="mut small">Schnitt der letzten ${last.length} Partien</p>` : `<p class="mut" style="margin-top:8px">Noch keine Partie gespielt.</p>`}
+      <div class="list" style="margin-top:12px">${h.slice(-8).reverse().map(x => `<a class="kv" href="#/elo-guesser/${x.id}"><span>${new Date(x.ts).toLocaleDateString("de-DE")} · ${x.res === "w" ? "Sieg" : x.res === "l" ? "Niederlage" : "Remis"}</span><b>${x.elo}</b></a>`).join("")}</div></div></div>`;
+  $("#eTc").onclick = e => { const c = e.target.closest("[data-v]"); if (!c) return; S.guessTc = c.dataset.v; save(); $$("#eTc .chip").forEach(x => x.classList.toggle("on", x === c)); };
+  $("#eGo").onclick = () => {
+    const bot = pick(BOTS.filter(b => b[1] >= 600 && b[1] <= 2200)), t = tcInfo(S.guessTc || "10+0"), color = Math.random() < .5 ? "w" : "b";
+    S.live = {bot: "Unbekannter Bot", realBot: bot[0], elo: bot[1], tc: t[0], color, moves: [], clock: {w: t[2], b: t[2]}, start: Date.now(), guess: true}; save(); go("/partie");
+  };
+}, "spielen");
+route("/elo-guesser/:id", async (el, sid, id) => {
+  const rec = S.games.find(x => x.id === id); if (!rec) return go("/elo-guesser");
+  if (!rec.acc) {
+    el.innerHTML = `<div class="card big-res" style="max-width:520px;margin:40px auto"><h2>Stockfish bewertet deine Partie …</h2><p class="mut" style="margin:8px 0 14px">Jeder Zug wird geprüft.</p><div class="bar"><i id="eP" style="width:0"></i></div></div>`;
+    const ok = await analyseGame(rec, (a, b) => { const p = $("#eP"); if (p) p.style.width = pct(a, b) + "%"; }, sid); if (!ok || !alive(sid)) return;
+  }
+  const r = guessElo(rec), c = (rec.counts && rec.counts[rec.color]) || {};
+  if (!rec.guessed) { rec.guessed = r.elo; S.guessHist = (S.guessHist || []).concat({id: rec.id, ts: rec.ts, elo: r.elo, res: rec.res}).slice(-50); addXP(15, "Elo geschätzt"); save(); }
+  el.innerHTML = `<div class="ph">${backBtn("#/elo-guesser")}<div class="grow"><h1>Elo Guesser</h1><p class="sub">${rec.res === "w" ? "Sieg" : rec.res === "l" ? "Niederlage" : "Remis"} · ${esc(rec.why)}${rec.opening ? " · " + esc(rec.opening) : ""}</p></div>${counters()}</div>
+    <div class="card big-res" style="max-width:640px;margin:0 auto;text-align:center"><span class="mut small">DU HAST GESPIELT WIE ETWA</span>
+      <div class="num" style="font-size:64px;margin:6px 0">${r.elo}</div><p class="mut">chess.com-Elo · wahrscheinlich zwischen ${r.lo} und ${r.hi}</p>
+      <div class="g3" style="margin:20px 0;text-align:left"><div class="card"><span class="mut small">Genauigkeit</span><div class="num">${rec.acc[rec.color]} %</div></div><div class="card"><span class="mut small">Ø Verlust pro Zug</span><div class="num">${r.acpl}</div><span class="mut small">Centipawns</span></div><div class="card"><span class="mut small">Gegner war</span><div class="num" style="font-size:22px">${esc(rec.realBot || rec.bot)}</div><span class="mut small">${rec.elo} Elo</span></div></div>
+      <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px;margin-bottom:16px">${Object.keys(CLS).map(k => `<span class="pill" style="color:${CLS[k][1]}">${CLS[k][0]} ${c[k] || 0}</span>`).join("")}</div>
+      <p class="mut small">Grobe Schätzung aus ${r.n} eigenen Zügen. Je länger die Partie, desto genauer.</p>
+      <div class="row" style="justify-content:center;margin-top:18px"><a class="btn" href="#/partie/${rec.id}">Partie ansehen</a><button class="btn pri" id="eAgain">Nochmal spielen</button></div></div>`;
+  $("#eAgain").onclick = () => go("/elo-guesser");
+}, "spielen");
