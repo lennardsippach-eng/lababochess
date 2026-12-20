@@ -295,3 +295,7 @@ a.card:hover,button.card:hover{border-color:var(--ln2);background:#0d1628}
 .st-r.on{background:var(--pn3);outline:1px solid var(--ac)}
 .st-b{height:8px;border-radius:4px;background:var(--pn3);overflow:hidden}.st-b i{display:block;height:100%;background:var(--ac2);border-radius:4px}
 .st-r>span:nth-child(3){text-align:right;font-variant-numeric:tabular-nums}
+/* Anklickbare Zugbewertungen */
+.pill.cls{border:0;cursor:pointer;font:inherit;font-size:12px;font-weight:700;text-decoration:none}
+.pill.cls:disabled{opacity:.3;cursor:default}.pill.cls.on{outline:2px solid currentColor;outline-offset:1px}
+a.node{text-decoration:none;color:inherit;cursor:pointer}
