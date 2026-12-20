@@ -221,6 +221,7 @@ const NAV = [
   ["wdh", "#/wiederholen", "repeat", "Wiederholung"],
   ["patzer", "#/meine-patzer", "alert", "Meine Patzer"],
   null,
+  ["guess", "#/elo-guesser", "star", "Elo Guesser"],
   ["spielen", "#/spielen", "sword", "Spielen"],
   ["train", "#/trainieren", "target", "Trainieren"],
   ["analyse", "#/analyse", "scope", "Analysieren"],

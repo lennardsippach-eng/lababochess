@@ -14,7 +14,7 @@ route("/spielen", el => {
   const b = S.bot;
   if (S.live) return go("/partie");
   el.innerHTML = `<div class="ph"><div class="grow"><h1>Spiele gegen einen Bot</h1><p class="sub">Deine Partie-Elo: <b>${Math.round(S.elo.r)}</b> · ${S.games.length} Partien</p></div>${counters()}</div>
-    <a class="card tool" href="#/elo-guesser" style="margin-bottom:16px">${ic("target")}<div><h3>Elo Guesser</h3><p class="sub">Spiel gegen einen unbekannten Bot und erfahre danach, welcher chess.com-Elo deine Partie entspricht.</p></div></a>
+    <a class="card tool" href="#/elo-guesser" style="margin-bottom:16px">${ic("star")}<div><h3>Elo Guesser</h3><p class="sub">Spiel gegen einen unbekannten Bot und erfahre danach, welcher chess.com-Elo deine Partie entspricht.</p></div></a>
     <div class="play"><div class="hide-narrow"><div class="board-wrap" id="pB"></div></div><div class="panel">
       <h3>Gegner</h3><div class="list" id="pBots" style="max-height:330px;overflow:auto">${BOTS.map(([n, e, d]) => `<button class="card tool" data-e="${e}" style="padding:10px 12px;${b.elo === e ? "border-color:var(--ac);background:#3b82f61a" : ""}">${avatarHTML(botAvatar(n, e))}<div><h3 style="font-size:15px">${n} <span class="pill mut">${e}</span></h3><p class="sub">${d}</p></div></button>`).join("")}</div>
       <h3>Bedenkzeit</h3><div class="chips" id="pTc">${TCS.map(t => `<button class="chip${b.tc === t[0] ? " on" : ""}" data-v="${t[0]}">${t[0] === "0" ? t[1] : t[0] + " " + t[1]}</button>`).join("")}</div>
@@ -292,7 +292,7 @@ route("/elo-guesser", el => {
     const bot = pick(BOTS.filter(b => b[1] >= 600 && b[1] <= 2200)), t = tcInfo(S.guessTc || "10+0"), color = Math.random() < .5 ? "w" : "b";
     S.live = {bot: "Unbekannter Bot", realBot: bot[0], elo: bot[1], tc: t[0], color, moves: [], clock: {w: t[2], b: t[2]}, start: Date.now(), guess: true}; save(); go("/partie");
   };
-}, "spielen");
+}, "guess");
 route("/elo-guesser/:id", async (el, sid, id) => {
   const rec = S.games.find(x => x.id === id); if (!rec) return go("/elo-guesser");
   if (!rec.acc) {
@@ -309,4 +309,4 @@ route("/elo-guesser/:id", async (el, sid, id) => {
       <p class="mut small">Grobe Schätzung aus ${r.n} eigenen Zügen. Je länger die Partie, desto genauer.</p>
       <div class="row" style="justify-content:center;margin-top:18px"><a class="btn" href="#/partie/${rec.id}">Partie ansehen</a><button class="btn pri" id="eAgain">Nochmal spielen</button></div></div>`;
   $("#eAgain").onclick = () => go("/elo-guesser");
-}, "spielen");
+}, "guess");

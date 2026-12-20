@@ -99,7 +99,7 @@ route("/kurs/:id", (el, sid, id) => {
     <div><h1 style="font-size:clamp(26px,3.4vw,36px);font-weight:800">${esc(src.name)}</h1><p class="mut" style="margin:10px 0 16px">${esc(src.desc)}</p>
       <div class="row" style="gap:20px;margin-bottom:12px"><div><div class="num">${n}</div><span class="mut small">Varianten</span></div><div><div class="num">${pct(d, n)} %</div><span class="mut small">Fortschritt</span></div><div><div class="num">${p.prac.n ? pct(p.prac.ok, p.prac.n) + " %" : "–"}</div><span class="mut small">Genauigkeit beim Üben</span></div></div>
       <div class="bar" style="margin-bottom:18px"><i style="width:${pct(d, n)}%"></i></div>
-      <p class="mut small" style="margin-top:10px">Jede Lektion spielt den Kurs gegen einen Gegner, der wie echte Spieler zieht. Neue Varianten kommen nach und nach dazu, fällige werden wiederholt. Nach der Theorie spielst du gegen einen Bot weiter.${due ? ` <b>${due} Varianten sind heute fällig.</b>` : ""}</p>
+      <p class="mut small" style="margin-top:10px">Jede Lektion bringt eine Variante: Der Gegner wählt wie echte Spieler und weicht nach und nach von dem ab, was du schon kennst. Erst siehst du die Variante, dann spielst du sie mit Pfeilen, am Ende ohne. Fällige Varianten werden wiederholt.${due ? ` <b>${due} Varianten sind heute fällig.</b>` : ""}</p>
       ${src.type === "s" ? `<a class="link" href="#/studie/${src.study.id}" style="margin-top:6px">${ic("pen")} Studie bearbeiten</a>` : ""}</div></div>
     <div class="path" id="cPath">${chapters.map((c, ci) => `<div class="chap"><small>KAPITEL ${ci + 1}</small><b>${esc(c.name)}</b></div>
       ${c.items.map((i, k) => { const e = p.ex[i]; const cls = e ? "done" : i === next ? "cur" : "";
@@ -116,7 +116,7 @@ route("/kurs/:id", (el, sid, id) => {
 // Spielt eine Zugfolge: Gegnerzüge automatisch, eigene Züge muss man finden.
 class LineRunner {
   constructor(bd, o) { this.bd = bd; this.o = o; this.pending = null; bd.o.onMove = m => this.pending && this.pending(m); bd.o.movable = () => !!this.pending; }
-  async run(moves, hint) { // hint: "arrow" | "after2" | "none"
+  async run(moves, hintArg) { // hint: "arrow" | "after2" | "none" oder Funktion(g) pro Zug
     const {bd, o} = this; const side = o.side; let g = new Chess(); bd.arrows = []; bd.set(g);
     let mistakes = 0, myIdx = 0;
     for (let i = 0; i < moves.length; i++) {
@@ -124,7 +124,7 @@ class LineRunner {
       const want = new Chess(g.fen()).move(moves[i]);
       if (!want) break;
       if (g.turn() !== side) { await sleep(o.oppDelay ?? 550); if (!alive(o.sid)) return null; const before = g.fen(); const r = g.move(moves[i]); r.before = before; bd.set(g, r, true); o.onOpp && o.onOpp(r, g); continue; }
-      let wrong = 0;
+      let wrong = 0; const hint = typeof hintArg === "function" ? hintArg(g) : hintArg;
       o.onTurn && o.onTurn(myIdx, want, g);
       if (hint === "arrow") { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); }
       for (;;) {
@@ -287,73 +287,54 @@ function pickOpp(src, g, hist) {
 }
 route("/lektion/:id", async (el, sid, id) => {
   const src = source(id); if (!src || !src.ex.length) return go("/kurse");
-  const side = src.side, p = prog(id); p.seen = p.seen || {};
-  const elo = clamp(duelElo(id) + Math.round((Math.random() - .5) * 400), 400, 2600);
-  const bot = BOTS.reduce((a, b) => Math.abs(b[1] - elo) < Math.abs(a[1] - elo) ? b : a);
-  p.lessons = p.lessons || 0;
-  exShell(el, src, `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt · danach gegen ${esc(bot[0])} (${elo})`);
-  const g = new Chess(), hist = []; let mistakes = 0, newMoves = 0, pending = null, my = 0;
-  const bd = new Board($("#xBoard"), {flip: side === "b", game: g, side, movable: () => !!pending, onMove: m => pending && pending(m)});
-  const ctl = $("#xCtl"); ctl.innerHTML = `<button class="btn" id="xRe">Neu starten</button>`; $("#xRe").onclick = () => render();
-  const upd = () => { moveList(g); showVar(g, src.name); };
-  const wait = () => new Promise(res => { pending = res; });
-  say("Der Gegner wählt seine Züge so oft, wie echte Spieler sie wählen. Antworte mit deinem Repertoire."); stat("Buch");
-  upd(); await sleep(500);
-  // 1) Buchphase
-  for (;;) {
-    if (!alive(sid)) return;
-    const nx = bookNext(src, hist); if (!nx.size) break;
-    const before = g.fen();
-    if (g.turn() !== side) {
-      const m = pickOpp(src, g, hist); await sleep(450); if (!alive(sid)) return;
-      const r = g.move(m); hist.push(r.san); bd.set(g, r, true); showStats(before, r.san, [...nx.keys()]); upd();
-      const pc = statPct(before, r.san); stat(pc ? `${deSan(r.san)} · ${pc.toFixed(pc < 10 ? 1 : 0)} % der Spieler wählen das` : `${deSan(r.san)} · seltene Wahl`); continue;
-    }
-    const want = new Chess(before).move([...nx].sort((a, b) => b[1].n - a[1].n)[0][0]);
-    const k = posKey(before), fresh = !p.seen[k]; let wrong = 0;
-    if (fresh) { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); say(explain(g, want)); stat("Neuer Zug · folge dem Pfeil"); }
-    else { say("Welcher Zug gehört in dein Repertoire?"); stat(`Dein Zug · aus dem Kopf`); }
-    for (;;) {
-      const m = await wait(); pending = null; if (!alive(sid)) return;
-      const t = new Chess(g.fen()).move(m);
-      if (t && sameMove(t, want)) break;
-      wrong++; bd.marks = [[m.to, "bad"]]; bd.render(); bd.shake(); say(t ? (wrong >= 2 ? "Folge dem Pfeil." : "Nicht dein Repertoire-Zug. Noch ein Versuch.") : "Kein legaler Zug.", "bad");
-      if (wrong >= 2) { bd.arrows = [[want.from, want.to]]; bd.drawArrows(); }
-      setTimeout(() => { if (alive(sid)) { bd.marks = []; bd.render(); } }, 550);
-    }
-    if (wrong && !fresh) mistakes++; if (fresh) newMoves++; p.seen[k] = 1;
-    const r = g.move(want.san); hist.push(r.san); my++; bd.arrows = []; bd.set(g, r, true); showStats(before, r.san, [...nx.keys()]); upd();
-    if (!fresh && !wrong) say("Richtig.", "ok");
-  }
-  // Gelernte Linien gutschreiben
-  const line = hist.join(" "); let learned = 0;
-  src.ex.forEach((e, i) => { if (!(line + " ").startsWith(e.l + " ")) return; const st = exState(id, i);
-    if (!st) { srsLearn(id, i); learned++; } else if (st.due <= today()) srsReview(id, i, !mistakes); });
+  const side = src.side, p = prog(id); p.seen = p.seen || {}; p.opp = p.opp || {}; p.lessons = p.lessons || 0;
+  // Variante festlegen: Gegner wählt wie echte Spieler, Neues und Fälliges bevorzugt
+  const g0 = new Chess(), moves = [];
+  for (;;) { const nx = bookNext(src, moves); if (!nx.size) break;
+    const m = g0.turn() === side ? [...nx].sort((a, b) => b[1].n - a[1].n)[0][0] : pickOpp(src, g0, moves);
+    if (!m || !g0.move(m)) break; moves.push(m); }
+  if (!moves.length) return go("/kurs/" + id);
+  const N = myMoveCount(moves, side), varName = nameForLine(moves) || src.name;
+  exShell(el, src, `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt`);
+  const v = $("#xVar"); v.hidden = false; v.querySelector("b").textContent = varName;
+  const ctl = $("#xCtl");
+  // Wo weicht der Gegner von bisher Gelerntem ab?
+  const dev = []; { const g = new Chess(); moves.forEach(m => { const k = posKey(g.fen()), r = g.move(m);
+    if (g.turn() === side) { const seen = p.opp[k] || []; if (seen.length && !seen.includes(r.san)) dev.push({k, san: r.san, before: seen[0]}); } }); }
+  // 1) Vorschau-Video
+  ctl.innerHTML = `<button class="btn pri" id="xSkip">Los geht's</button>`;
+  say(dev.length ? `Neue Variante: Der Gegner spielt diesmal ${deSan(dev[0].san)} statt ${deSan(dev[0].before)}. Schau dir an, wie du darauf reagierst.` : "Schau dir die Variante zuerst an."); stat("Vorschau"); steps(N, -1, []);
+  let skip; const skipped = new Promise(r => skip = r); $("#xSkip").onclick = () => skip();
+  const vb = videoBoard($("#xBoard"), moves, side, sid, {once: true, fast: true, onEnd: () => setTimeout(skip, 500)});
+  await skipped; vb.stop(); if (!alive(sid)) return;
+  $("#xBoard").innerHTML = ""; const board = new Board($("#xBoard"), {flip: side === "b"});
+  const st = []; let round = 1;
+  const run = new LineRunner(board, {side, sid,
+    onTurn: (k, want, g) => { steps(N, k, st); moveList(g); if (round === 1) { const fresh = !p.seen[posKey(g.fen())]; say(fresh ? explain(g, want) : "Diesen Zug kennst du schon. Spiel ihn ohne Pfeil."); stat(fresh ? "Runde 1 · Neuer Zug, folge dem Pfeil" : "Runde 1 · Bekannter Zug"); } else stat(`Runde 2 · Zug ${k + 1} von ${N} · ohne Pfeile`); },
+    onOpp: (r, g) => { moveList(g); showStats(r.before, r.san, [...bookNext(src, g.history().slice(0, -1)).keys()]); showVar(g, varName);
+      const d = round === 1 && dev.find(x => x.k === posKey(r.before) && x.san === r.san);
+      if (d) say(`Achtung: Der Gegner spielt hier ${deSan(r.san)} statt ${deSan(d.before)}, das du schon kennst. Darauf reagierst du anders.`, "bad"); },
+    onBad: (k, w, legal) => { st[k] = "err"; steps(N, k, st); say(legal ? (w >= 2 ? "Folge dem Pfeil." : "Nicht der Zug dieser Variante. Noch ein Versuch.") : "Das ist kein legaler Zug.", "bad"); },
+    onGood: (k, r, g, w) => { if (!w) st[k] = "done"; steps(N, k + 1, st); moveList(g); showStats(r.before, r.san); showVar(g, varName); },
+  });
+  // 2) Runde 1: neue Züge mit Pfeil, bekannte aus dem Kopf (Pfeil nach 2 Fehlern)
+  ctl.innerHTML = `<button class="btn" id="xRe">Neu starten</button>`; $("#xRe").onclick = () => render();
+  const r1 = await run.run(moves, g => p.seen[posKey(g.fen())] ? "after2" : "arrow"); if (!r1 || !alive(sid)) return;
+  // 3) Runde 2: dieselbe Variante komplett ohne Pfeile
+  round = 2; st.length = 0; say("Jetzt die ganze Variante noch einmal, ganz ohne Pfeile.", "ok"); await sleep(1300); if (!alive(sid)) return;
+  const r2 = await run.run(moves, "after2"); if (!r2 || !alive(sid)) return;
+  // Gelerntes speichern
+  { const g = new Chess(); moves.forEach(m => { const k = posKey(g.fen()), r = g.move(m);
+    if (r.color === side) p.seen[k] = 1; else { const a = p.opp[k] = p.opp[k] || []; if (!a.includes(r.san)) a.push(r.san); } }); }
+  const line = moves.join(" "); let learned = 0;
+  src.ex.forEach((e, i) => { if (!(line + " ").startsWith(e.l + " ")) return; const s = exState(id, i);
+    if (!s) { srsLearn(id, i); learned++; } else if (s.due <= today()) srsReview(id, i, !r2.mistakes); });
   p.lessons++; p.updated = Date.now(); save(); onboard("learn"); routineTick("learn");
   if (learned && Object.keys(p.ex).length === src.ex.length) { achieve("course_" + id, "Kurs abgeschlossen: " + src.name, 30); confetti(); }
-  addXP(4 + newMoves * 2 + learned * 5, learned ? `${learned} Variante${learned > 1 ? "n" : ""} gelernt` : "Variante gespielt");
-  if (g.game_over()) { stat("Partie vorbei", "ok"); return end(true, "Die Linie endet mit Partieende."); }
-  // 2) Gegen den Bot weiterspielen
-  const limit = 8; let mine = 0;
-  say(`Ende der Theorie. Jetzt spielt ${bot[0]} (${elo}) frei weiter, jedes Mal anders. Halte die Stellung ${limit} Züge lang.`, "ok"); stat("Engine lädt …");
-  const sideEval = async () => { const r = await Engine.eval(g.fen(), 700); return g.turn() === side ? r.cp : -r.cp; };
-  const startEv = await sideEval(); if (!alive(sid)) return;
-  steps(limit, 0, []);
-  while (!g.game_over() && mine < limit) {
-    if (g.turn() !== side) { stat(`${bot[0]} denkt …`); const u = await botMove(g.fen(), elo, {token: sid}); if (!alive(sid)) return; const before = g.fen(); const r = u && g.move(uciMove(u)); if (!r) break; bd.set(g, r, true); showStats(before, r.san); upd(); continue; }
-    stat(`Dein Zug · noch ${limit - mine}`);
-    const m = await wait(); pending = null; if (!alive(sid)) return;
-    const before = g.fen(); const r = g.move(m); if (!r) continue; mine++; bd.set(g, r, true); showStats(before, r.san); upd(); steps(limit, mine, Array.from({length: mine}, () => "done"));
-  }
-  if (g.in_checkmate()) return end(g.turn() !== side, g.turn() !== side ? "Schachmatt! Stark gespielt." : "Schachmatt verloren.");
-  stat("Bewerte die Stellung …"); const ev = await sideEval(); if (!alive(sid)) return;
-  const ok = ev >= startEv - 150;
-  end(ok, `${ok ? "Stellung gehalten" : "Zu viel verloren"}: ${fmtEval(ev)} (nach der Theorie ${fmtEval(startEv)}).`);
-  function end(ok, t) {
-    pending = null; say(`${t} ${mistakes ? `${mistakes} Repertoire-Fehler.` : "Repertoire fehlerfrei."}`, ok ? "ok" : "bad"); stat(ok ? "Geschafft!" : "Nicht geschafft", ok ? "ok" : "bad");
-    if (ok) addXP(6, null);
-    ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a><button class="btn pri" id="xRe">Nächste Lektion</button>`; $("#xRe").onclick = () => render();
-  }
+  addXP(5 + learned * 5, learned ? `${learned} Variante${learned > 1 ? "n" : ""} gelernt` : "Variante wiederholt");
+  say(r2.mistakes ? `Geschafft mit ${r2.mistakes} Fehler${r2.mistakes === 1 ? "" : "n"} in Runde 2. Die Variante kommt bald wieder.` : "Perfekt! Die ganze Variante ohne Fehler.", "ok");
+  stat("Lektion geschafft", "ok");
+  ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a><button class="btn pri" id="xNext">Nächste Lektion</button>`; $("#xNext").onclick = () => render();
 }, "kurse");
 
 /* ---------- Kapitel spielen (gegen den Bot) ---------- */
