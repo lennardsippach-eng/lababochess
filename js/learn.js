@@ -301,7 +301,7 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   // Erste neue Stelle: eigener Zug noch nie gespielt oder Gegner weicht ab. Davor wird automatisch gezogen.
   let from = moves.length; { const g = new Chess(); for (let i = 0; i < moves.length; i++) { const k = posKey(g.fen()), r = g.move(moves[i]);
     if (r.color === side ? !p.seen[k] : !(p.opp[k] || []).includes(r.san)) { from = i; break; } } }
-  const known = from >= moves.length, skipN = fixed != null || known ? 0 : from;
+  const known = from >= moves.length, skipN = 0; // neue Varianten immer von vorn spielen
   const N = (() => { const g = new Chess(); let n = 0; moves.forEach((m, i) => { if (i >= skipN && g.turn() === side) n++; g.move(m); }); return n; })();
   const varName = nameForLine(moves) || src.name;
   exShell(el, src, fixed != null ? "Lektion wiederholen" : `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt`);
