@@ -177,9 +177,9 @@ route("/uebung/:id/:i", async (el, sid, id, iStr) => {
   const nav = `<button class="ib" id="xPrevEx" aria-label="Vorherige Übung" ${i ? "" : "disabled"}>${ic("prev")}</button><button class="ib" id="xNextEx" aria-label="Nächste Übung" ${i < src.ex.length - 1 ? "" : "disabled"}>${ic("next")}</button>`;
   const wireNav = () => { $("#xPrevEx").onclick = () => go(`/uebung/${id}/${i - 1}`); $("#xNextEx").onclick = () => go(`/uebung/${id}/${i + 1}`); };
   // 1) Vorschau-Video
-  ctl.innerHTML = `<button class="btn pri" id="xSkip">Los geht's</button>${nav}`; wireNav();
+  ctl.innerHTML = nav; wireNav();
   say("Schau dir die Züge zuerst an."); stat("Vorschau"); steps(N, -1, []);
-  let skip; const skipped = new Promise(r => skip = r); $("#xSkip").onclick = () => skip();
+  let skip; const skipped = new Promise(r => skip = r);
   const vb = videoBoard($("#xBoard"), moves, side, sid, {once: true, fast: true, onEnd: () => setTimeout(skip, 500)});
   await skipped; vb.stop(); if (!alive(sid)) return;
   $("#xBoard").innerHTML = ""; const board = new Board($("#xBoard"), {flip: side === "b"});
@@ -302,9 +302,9 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   const dev = []; { const g = new Chess(); moves.forEach(m => { const k = posKey(g.fen()), r = g.move(m);
     if (g.turn() === side) { const seen = p.opp[k] || []; if (seen.length && !seen.includes(r.san)) dev.push({k, san: r.san, before: seen[0]}); } }); }
   // 1) Vorschau-Video
-  ctl.innerHTML = `<button class="btn pri" id="xSkip">Los geht's</button>`;
+  ctl.innerHTML = "";
   say(dev.length ? `Neue Variante: Der Gegner spielt diesmal ${deSan(dev[0].san)} statt ${deSan(dev[0].before)}. Schau dir an, wie du darauf reagierst.` : "Schau dir die Variante zuerst an."); stat("Vorschau"); steps(N, -1, []);
-  let skip; const skipped = new Promise(r => skip = r); $("#xSkip").onclick = () => skip();
+  let skip; const skipped = new Promise(r => skip = r);
   const vb = videoBoard($("#xBoard"), moves, side, sid, {once: true, fast: true, onEnd: () => setTimeout(skip, 500)});
   await skipped; vb.stop(); if (!alive(sid)) return;
   $("#xBoard").innerHTML = ""; const board = new Board($("#xBoard"), {flip: side === "b"});
