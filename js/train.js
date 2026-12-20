@@ -406,7 +406,7 @@ route("/duell/:id", async (el, sid, id) => {
 
 /* ---------- Meine Patzer korrigieren ---------- */
 route("/meine-patzer", el => {
-  const L = S.patzer;
+  reclassifyAll(); const L = S.patzer;
   el.innerHTML = `<div class="ph"><div class="grow"><h1>Meine Patzer korrigieren</h1><p class="sub">Fehler aus deinen analysierten Partien gegen Bots. Finde den besseren Zug – zweimal richtig, dann ist der Patzer erledigt.</p></div>${counters()}</div>
     ${L.length ? `<div style="margin-bottom:18px"><a class="btn pri big" href="#/meine-patzer/los">Training starten (${L.length})</a></div>
     <div class="gA">${L.slice(0, 30).map(p => `<div class="card cc">${miniBoard(p.fen, p.side === "b")}<div class="meta"><span>Gespielt: <b class="bad">${esc(deSan(p.played))}</b></span><span>${p.ok || 0}/2</span></div><span class="mut small">${esc(p.opp || "")} · ${p.ts ? ago(p.ts) : ""}</span></div>`).join("")}</div>`
@@ -418,14 +418,15 @@ route("/meine-patzer/los", async (el, sid) => {
     const p = S.patzer[0];
     shell(el, "#/meine-patzer", "Meine Patzer", `${S.patzer.length} offen · gespielt wurde ${esc(deSan(p.played))}`);
     const g = new Chess(p.fen); const bd = new Board($("#xBoard"), {flip: p.side === "b", game: g, side: p.side, movable: () => !busy});
-    let busy = false; say("Hier hast du gepatzt. Finde einen besseren Zug.");
+    let busy = false; say("Hier hast du gepatzt. Finde einen guten Zug, es muss nicht der allerbeste sein.");
     $("#xCtl").innerHTML = `<button class="btn" id="mpH">${ic("bulb")} Lösung zeigen</button><button class="btn" id="mpS">Später</button>`;
     $("#mpS").onclick = () => { S.patzer.push(S.patzer.shift()); save(); loop(); };
     $("#mpH").onclick = () => { const u = uciMove(p.best); bd.arrows = [[u.from, u.to, "g"]]; bd.drawArrows(); p.ok = 0; save(); };
     const m = await new Promise(res => { bd.o.onMove = res; }); if (!alive(sid)) return; busy = true;
     const t = new Chess(p.fen); const r = t.move(m); bd.set(t, r, true);
     let good = uciOf(r) === p.best;
-    if (!good) { stat("Engine prüft …"); const e = await Engine.eval(t.fen(), 600, sid); if (!alive(sid)) return; const ev = -e.cp; good = ev >= p.bestCp - 60; }
+    if (!good) { stat("Engine prüft …"); const e = await Engine.eval(t.fen(), 800, sid); if (!alive(sid)) return; const ev = -e.cp;
+      good = ev >= p.bestCp - 120 || winPct(ev) >= winPct(p.bestCp) - 8 || ev >= 300; } // jeder klar gute Zug zählt
     if (good) { p.ok = (p.ok || 0) + 1; addXP(6, null); onboard("train"); if (p.ok >= 2) { S.patzer.shift(); toast("Patzer erledigt!"); } else S.patzer.push(S.patzer.shift()); }
     else { p.ok = 0; S.patzer.push(S.patzer.shift()); const u = uciMove(p.best); bd.arrows = [[u.from, u.to, "g"]]; bd.drawArrows(); }
     save(); say(good ? "Sehr gut, das ist besser!" : `Noch nicht. Besser war ${deSan(new Chess(p.fen).move(uciMove(p.best)).san)}.`, good ? "ok" : "bad");

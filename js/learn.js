@@ -103,7 +103,7 @@ route("/kurs/:id", (el, sid, id) => {
       ${src.type === "s" ? `<a class="link" href="#/studie/${src.study.id}" style="margin-top:6px">${ic("pen")} Studie bearbeiten</a>` : ""}</div></div>
     <div class="path" id="cPath">${chapters.map((c, ci) => `<div class="chap"><small>KAPITEL ${ci + 1}</small><b>${esc(c.name)}</b></div>
       ${c.items.map((i, k) => { const e = p.ex[i]; const cls = e ? "done" : i === next ? "cur" : "";
-        return `<div class="node l${k % 4} ${cls}"><span class="orb">${ic(e ? "check" : i === next ? "play" : "cap")}${e && e.due <= t ? `<span class="due">!</span>` : ""}</span><span><b>${esc(src.ex[i].n)}</b><small>${e ? `gelernt · nächste Wiederholung ${e.due <= t ? "heute" : "in " + daysBetween(t, e.due) + " Tg."}` : "noch offen"}</small></span></div>`; }).join("")}`).join("")}</div>
+        return `<${e ? `a href="#/lektion/${id}/${i}" title="Lektion nochmal spielen"` : "div"} class="node l${k % 4} ${cls}"><span class="orb">${ic(e ? "check" : i === next ? "play" : "cap")}${e && e.due <= t ? `<span class="due">!</span>` : ""}</span><span><b>${esc(src.ex[i].n)}</b><small>${e ? `gelernt · antippen zum Wiederholen · nächste Wiederholung ${e.due <= t ? "heute" : "in " + daysBetween(t, e.due) + " Tg."}` : "noch offen"}</small></span></${e ? "a" : "div"}>`; }).join("")}`).join("")}</div>
     <div class="dock"><button class="btn pri big" id="cGo">Starten</button></div>`;
   const vid = videoBoard($("#cVideo"), (src.main || src.ex[0]?.l || "").split(" ").filter(Boolean), src.side, sid);
   $("#cGo").textContent = d ? "Nächste Lektion" : "Erste Lektion starten";
@@ -285,17 +285,17 @@ function pickOpp(src, g, hist) {
   for (let k = 0; k < opts.length; k++) if ((r -= w[k]) <= 0) return opts[k][0];
   return opts[0]?.[0] || null;
 }
-route("/lektion/:id", async (el, sid, id) => {
+async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Variante zum Wiederholen
   const src = source(id); if (!src || !src.ex.length) return go("/kurse");
   const side = src.side, p = prog(id); p.seen = p.seen || {}; p.opp = p.opp || {}; p.lessons = p.lessons || 0;
   // Variante festlegen: Gegner wählt wie echte Spieler, Neues und Fälliges bevorzugt
-  const g0 = new Chess(), moves = [];
-  for (;;) { const nx = bookNext(src, moves); if (!nx.size) break;
+  const g0 = new Chess(), moves = fixed != null && src.ex[fixed] ? src.ex[fixed].l.split(" ") : [];
+  if (!moves.length) for (;;) { const nx = bookNext(src, moves); if (!nx.size) break;
     const m = g0.turn() === side ? [...nx].sort((a, b) => b[1].n - a[1].n)[0][0] : pickOpp(src, g0, moves);
     if (!m || !g0.move(m)) break; moves.push(m); }
   if (!moves.length) return go("/kurs/" + id);
   const N = myMoveCount(moves, side), varName = nameForLine(moves) || src.name;
-  exShell(el, src, `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt`);
+  exShell(el, src, fixed != null ? "Lektion wiederholen" : `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt`);
   const v = $("#xVar"); v.hidden = false; v.querySelector("b").textContent = varName;
   const ctl = $("#xCtl");
   // Wo weicht der Gegner von bisher Gelerntem ab?
@@ -334,8 +334,11 @@ route("/lektion/:id", async (el, sid, id) => {
   addXP(5 + learned * 5, learned ? `${learned} Variante${learned > 1 ? "n" : ""} gelernt` : "Variante wiederholt");
   say(r2.mistakes ? `Geschafft mit ${r2.mistakes} Fehler${r2.mistakes === 1 ? "" : "n"} in Runde 2. Die Variante kommt bald wieder.` : "Perfekt! Die ganze Variante ohne Fehler.", "ok");
   stat("Lektion geschafft", "ok");
-  ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a><button class="btn pri" id="xNext">Nächste Lektion</button>`; $("#xNext").onclick = () => render();
-}, "kurse");
+  ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a>${fixed != null ? `<button class="btn" id="xAgain">Nochmal</button>` : ""}<button class="btn pri" id="xNext">Nächste Lektion</button>`;
+  $("#xNext").onclick = () => go(`/lektion/${id}`); if (fixed != null) $("#xAgain").onclick = () => render();
+}
+route("/lektion/:id", (el, sid, id) => lesson(el, sid, id), "kurse");
+route("/lektion/:id/:i", (el, sid, id, i) => lesson(el, sid, id, +i), "kurse");
 
 /* ---------- Kapitel spielen (gegen den Bot) ---------- */
 route("/kurs-spiel/:id/:ch", async (el, sid, id, chS) => {

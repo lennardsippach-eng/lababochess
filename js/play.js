@@ -119,38 +119,68 @@ route("/partie", (el, sid) => {
 }, "spielen");
 
 /* ---------- Auswertung ---------- */
-const CLS = {best: ["Bester Zug", "#34d399", "★"], good: ["Gut", "#7cb4ff", ""], inacc: ["Ungenau", "#fbbf24", "?!"], mist: ["Fehler", "#fb923c", "?"], blun: ["Patzer", "#f43f5e", "??"]};
+const CLS = {brill: ["Brillant", "#22d3ee", "!!"], great: ["Großartig", "#60a5fa", "!"], best: ["Bester Zug", "#34d399", "★"], book: ["Buch", "#c8a97e", "≡"], exc: ["Exzellent", "#4ade80", "✓"],
+  good: ["Gut", "#93c5fd", ""], inacc: ["Ungenau", "#fbbf24", "?!"], mist: ["Fehler", "#fb923c", "?"], blun: ["Patzer", "#f43f5e", "??"]};
+const BAD = ["inacc", "mist", "blun"];
+// Opfer: die gezogene Figur kann geschlagen werden und man verliert dabei Material
+function isSacrifice(fen, r) {
+  if (r.piece === "p" || r.piece === "k") return false;
+  const t = new Chess(fen); t.move(r); const caps = t.moves({verbose: true}).filter(m => m.to === r.to && m.captured);
+  if (!caps.length) return false;
+  const low = caps.reduce((a, m) => VAL[m.piece] < VAL[a.piece] ? m : a), gain = r.captured ? VAL[r.captured] : 0;
+  if (VAL[low.piece] < VAL[r.piece]) return VAL[r.piece] - gain - VAL[low.piece] >= 2;
+  t.move(low); const back = t.moves({verbose: true}).some(m => m.to === r.to && m.captured);
+  return !back && VAL[r.piece] - gain >= 2;
+}
+// Einstufung aus fertigen Engine-Werten (milder als vorher, wie bei chess.com)
+function classify(rec) {
+  const g = new Chess(), fens = [g.fen()], mv = [];
+  for (const u of rec.moves) { mv.push(g.move(uciMove(u))); fens.push(g.fen()); }
+  const cls = [], accs = {w: [], b: []}, counts = {w: {}, b: {}}, cpW = rec.cpW, best = rec.best;
+  for (let i = 0; i < rec.moves.length; i++) {
+    const c = fens[i].split(" ")[1], sg = c === "w" ? 1 : -1;
+    const before = winPct(sg * cpW[i]), after = winPct(sg * cpW[i + 1]), drop = before - after, cpLoss = sg * (cpW[i] - cpW[i + 1]);
+    let k;
+    if (i < 24 && drop < 10 && ECO[posKey(fens[i + 1])]) k = "book"; // Eröffnungstheorie zuerst, wie bei chess.com
+    else if (rec.moves[i] === best[i]) {
+      if (isSacrifice(fens[i], mv[i]) && after >= 50 && before < 97) k = "brill";
+      else if (i > 0 && ["mist", "blun"].includes(cls[i - 1])) k = "great"; // Fehler des Gegners bestraft
+      else k = "best";
+    } else k = drop < 2 ? "exc" : drop < 6 ? "good" : drop < 12 ? "inacc" : drop < 22 ? "mist" : "blun";
+    if (BAD.includes(k) && cpLoss < 40) k = "good";                       // Messrauschen der Engine
+    if (["mist", "blun"].includes(k) && (after >= 85 || before <= 15)) k = "inacc"; // Ergebnis ändert sich nicht
+    cls.push(k); accs[c].push(moveAcc(before, after)); counts[c][k] = (counts[c][k] || 0) + 1;
+  }
+  // Meine Patzer: nur echte Patzer aus nicht schon verlorenen Stellungen
+  S.patzer = S.patzer.filter(p => p.gid !== rec.id);
+  for (let i = 0; i < rec.moves.length; i++) {
+    const c = fens[i].split(" ")[1], sg = c === "w" ? 1 : -1;
+    if (c !== rec.color || cls[i] !== "blun" || !best[i] || winPct(sg * cpW[i]) < 30) continue;
+    if (!S.patzer.some(p => p.fen === fens[i])) S.patzer.push({fen: fens[i], side: c, played: mv[i].san, best: best[i], bestCp: sg * cpW[i], opp: rec.realBot || rec.bot, ts: rec.ts, gid: rec.id});
+  }
+  if (S.patzer.length > 60) S.patzer = S.patzer.slice(-60);
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+  rec.acc = {w: Math.round(avg(accs.w) * 10) / 10, b: Math.round(avg(accs.b) * 10) / 10}; rec.cls = cls; rec.counts = counts; rec.av = 2;
+}
+// Ältere Analysen mit den neuen, milderen Regeln neu einstufen (ohne Engine)
+function reclassifyAll() { let n = 0; for (const r of S.games) if (r.cpW && r.av !== 2) { classify(r); n++; } if (n) save(); }
 async function analyseGame(rec, onProg, sid) {
   const g = new Chess(), fens = [g.fen()];
   for (const u of rec.moves) { g.move(uciMove(u)); fens.push(g.fen()); }
   const cpW = [], best = [];
   for (let i = 0; i < fens.length; i++) {
     if (!alive(sid)) return false;
-    const r = await Engine.run(fens[i], "movetime " + (Engine.kind === "asm" ? 350 : 220), {});
+    const r = await Engine.run(fens[i], "movetime " + (Engine.kind === "asm" ? 500 : 380), {});
     const turn = fens[i].split(" ")[1]; const cp = clamp(r.cp, -1500, 1500);
     cpW.push(turn === "w" ? cp : -cp); best.push(r.best); onProg && onProg(i + 1, fens.length);
   }
-  const cls = [], accs = {w: [], b: []}, counts = {w: {}, b: {}};
-  for (let i = 0; i < rec.moves.length; i++) {
-    const c = fens[i].split(" ")[1], sg = c === "w" ? 1 : -1;
-    const before = winPct(sg * cpW[i]), after = winPct(sg * cpW[i + 1]), drop = before - after;
-    const k = rec.moves[i] === best[i] ? "best" : drop >= 20 ? "blun" : drop >= 10 ? "mist" : drop >= 5 ? "inacc" : "good";
-    cls.push(k); accs[c].push(moveAcc(before, after)); counts[c][k] = (counts[c][k] || 0) + 1;
-    if (c === rec.color && (k === "blun" || k === "mist") && best[i]) {
-      const pre = new Chess(fens[i]); const san = pre.move(uciMove(rec.moves[i]))?.san;
-      if (!S.patzer.some(p => p.fen === fens[i])) S.patzer.push({fen: fens[i], side: c, played: san, best: best[i], bestCp: sg * cpW[i] * (c === "w" ? 1 : 1) * 1, opp: rec.bot, ts: rec.ts, gid: rec.id});
-    }
-  }
-  // bestCp aus Sicht der Seite am Zug
-  S.patzer.forEach(p => { if (p.gid === rec.id) { const i = fens.indexOf(p.fen); if (i >= 0) p.bestCp = (p.side === "w" ? 1 : -1) * cpW[i]; } });
-  if (S.patzer.length > 60) S.patzer = S.patzer.slice(-60);
-  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
-  rec.acc = {w: Math.round(avg(accs.w) * 10) / 10, b: Math.round(avg(accs.b) * 10) / 10}; rec.cpW = cpW; rec.best = best; rec.cls = cls; rec.counts = counts; save();
+  rec.cpW = cpW; rec.best = best; classify(rec); save();
   return true;
 }
-route("/partie/:id", async (el, sid, id) => {
+async function reviewGame(el, sid, id, jump) {
   const rec = S.games.find(x => x.id === id); if (!rec) return go("/partien");
-  const head = () => `<div class="ph">${backBtn("#/partien")}<div class="grow"><h1>${rec.res === "w" ? "Sieg" : rec.res === "l" ? "Niederlage" : "Remis"} gegen ${esc(rec.bot)}</h1><p class="sub">${rec.why} · ${tcInfo(rec.tc)[0] === "0" ? "Ohne Uhr" : rec.tc} · ${esc(rec.opening || "")} · ${ago(rec.ts)}</p></div>${counters()}</div>`;
+  const head = () => `<div class="ph">${backBtn("#/partien")}<div class="grow"><h1>${rec.res === "w" ? "Sieg" : rec.res === "l" ? "Niederlage" : "Remis"} gegen ${esc(rec.realBot || rec.bot)}</h1><p class="sub">${rec.why} · ${tcInfo(rec.tc)[0] === "0" ? "Ohne Uhr" : rec.tc} · ${esc(rec.opening || "")} · ${ago(rec.ts)}</p></div>${counters()}</div>`;
+  if (rec.acc && rec.av !== 2 && rec.cpW) classify(rec);
   if (!rec.acc) {
     el.innerHTML = head() + `<div class="card" style="max-width:520px"><h3>Partie wird analysiert …</h3><p class="mut">Stockfish prüft jeden Zug.</p><div class="bar" style="margin-top:12px"><i id="anP" style="width:0"></i></div></div>`;
     const ok = await analyseGame(rec, (a, b) => { const p = $("#anP"); if (p) p.style.width = pct(a, b) + "%"; }, sid);
@@ -159,9 +189,9 @@ route("/partie/:id", async (el, sid, id) => {
   const me = rec.color, opp = me === "w" ? "b" : "w";
   let ptr = rec.moves.length; const g0 = new Chess(); const hist = []; const fens = [g0.fen()]; for (const u of rec.moves) { hist.push(g0.move(uciMove(u)).san); fens.push(g0.fen()); }
   const row = (c, name) => `<div class="card" style="padding:14px"><div class="row">${c === me ? avatarHTML() : avatarHTML(botAvatar(rec.bot, rec.elo))}<div class="grow" style="flex:1"><b>${esc(name)}</b><div class="mut small">${c === "w" ? "Weiß" : "Schwarz"}</div></div><div style="text-align:right"><span class="mut small">Genauigkeit</span><div class="num">${rec.acc[c]}%</div></div></div>
-    <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">${Object.keys(CLS).map(k => `<span class="pill" style="background:${CLS[k][1]}22;color:${CLS[k][1]}">${CLS[k][0]} ${rec.counts[c][k] || 0}</span>`).join("")}</div></div>`;
+    <div class="row clsrow" style="flex-wrap:wrap;gap:6px;margin-top:10px">${Object.keys(CLS).map(k => { const n = rec.counts[c][k] || 0; return `<button class="pill cls" data-c="${c}" data-k="${k}" ${n ? "" : "disabled"} style="background:${CLS[k][1]}22;color:${CLS[k][1]}" title="${n ? "Zu diesen Zügen springen" : ""}">${CLS[k][2] ? CLS[k][2] + " " : ""}${CLS[k][0]} ${n}</button>`; }).join("")}</div></div>`;
   el.innerHTML = head() + `<div class="play"><div><div class="board-wrap"><div style="display:flex;gap:8px"><div class="evalbar" id="rEv"><i></i></div><div id="rB" style="flex:1"></div></div>${navBar("r")}</div></div>
-    <div class="col">${row(me, S.name)}${row(opp, rec.bot + " (" + rec.elo + ")")}
+    <div class="col">${row(me, S.name)}${row(opp, (rec.realBot || rec.bot) + " (" + rec.elo + ")")}
     <div class="card" style="padding:10px">${lineChart(rec.cpW.map(v => clamp(v, -800, 800)), {color: "#7cb4ff"})}</div>
     <div class="panel"><div class="status" id="rSt"></div><div class="moves" id="rMv"></div><div class="row" style="flex-wrap:wrap"><button class="btn" id="rAn">${ic("scope")} Im Analysebrett öffnen</button><button class="btn" id="rPgn">${ic("copy")} PGN kopieren</button></div></div></div></div>`;
   const bd = new Board($("#rB"), {flip: me === "b", movable: () => false});
@@ -170,23 +200,31 @@ route("/partie/:id", async (el, sid, id) => {
     const g = new Chess(fens[ptr]); const lastMv = ptr ? new Chess(fens[ptr - 1]).move(uciMove(rec.moves[ptr - 1])) : null;
     bd.badges = []; bd.arrows = [];
     if (ptr) { const k = rec.cls[ptr - 1]; if (k !== "good") bd.badges = [[lastMv.to, CLS[k][2] || "✓", CLS[k][1]]];
-      if (["inacc", "mist", "blun"].includes(k) && rec.best[ptr - 1]) { const u = uciMove(rec.best[ptr - 1]); bd.arrows = [[u.from, u.to, "g"]]; } }
+      if (BAD.includes(k) && rec.best[ptr - 1]) { const u = uciMove(rec.best[ptr - 1]); bd.arrows = [[u.from, u.to, "g"]]; } }
     bd.set(g, lastMv); bd.arrows = bd.arrows; bd.drawArrows();
     $("#rMv").innerHTML = movesHTML(hist, ptr, marks);
     const cp = rec.cpW[ptr]; const wp = winPct(cp); $("#rEv i").style.height = (100 - wp) + "%";
-    let t = `Bewertung ${fmtEval(cp)}`; if (ptr) { const k = rec.cls[ptr - 1]; t = `${deSan(hist[ptr - 1])}: ${CLS[k][0]} · ${t}`; if (["inacc", "mist", "blun"].includes(k) && rec.best[ptr - 1]) t += ` · besser ${deSan(new Chess(fens[ptr - 1]).move(uciMove(rec.best[ptr - 1])).san)}`; }
+    let t = `Bewertung ${fmtEval(cp)}`; if (ptr) { const k = rec.cls[ptr - 1]; t = `${deSan(hist[ptr - 1])}: ${CLS[k][0]} · ${t}`; if (BAD.includes(k) && rec.best[ptr - 1]) t += ` · besser ${deSan(new Chess(fens[ptr - 1]).move(uciMove(rec.best[ptr - 1])).san)}`; }
     $("#rSt").textContent = t;
   }
   $("#rMv").onclick = e => { const b = e.target.closest("button"); if (b) { ptr = +b.dataset.i; draw(); } };
+  // Klick auf eine Kategorie: zum nächsten Zug dieser Art springen
+  const colorOf = i => i % 2 === 0 ? "w" : "b";
+  const jumpTo = (c, k) => { const idx = rec.cls.map((x, i) => i).filter(i => rec.cls[i] === k && colorOf(i) === c); if (!idx.length) return;
+    const nx = idx.find(i => i + 1 > ptr) ?? idx[0]; ptr = nx + 1; draw(); $$(".cls").forEach(b => b.classList.toggle("on", b.dataset.c === c && b.dataset.k === k));
+    $("#rSt").textContent += ` · ${idx.indexOf(nx) + 1} von ${idx.length}`; };
+  $$(".cls").forEach(b => b.onclick = () => jumpTo(b.dataset.c, b.dataset.k));
   $("#rFirst").onclick = () => { ptr = 0; draw(); }; $("#rPrev").onclick = () => { ptr = Math.max(0, ptr - 1); draw(); };
   $("#rNext").onclick = () => { ptr = Math.min(hist.length, ptr + 1); draw(); }; $("#rLast").onclick = () => { ptr = hist.length; draw(); };
   $("#rFlip").onclick = () => { bd.flip = !bd.flip; draw(); }; wirePen($("#rPen"), bd);
   $("#rAn").onclick = () => { S._an = {moves: hist.slice()}; go("/analyse"); };
   $("#rPgn").onclick = () => copyPgn(hist, {White: me === "w" ? S.name : rec.bot, Black: me === "b" ? S.name : rec.bot, Result: rec.res === "d" ? "1/2-1/2" : (rec.res === "w") === (me === "w") ? "1-0" : "0-1"});
   const key = e => { if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return; const f = {ArrowLeft: "#rPrev", ArrowRight: "#rNext", ArrowUp: "#rFirst", ArrowDown: "#rLast"}[e.key]; if (f) { e.preventDefault(); $(f).click(); } };
-  addEventListener("keydown", key); draw();
+  addEventListener("keydown", key); draw(); if (jump) jumpTo(me, jump);
   return () => removeEventListener("keydown", key);
-}, "partien");
+}
+route("/partie/:id", (el, sid, id) => reviewGame(el, sid, id), "partien");
+route("/partie/:id/:k", (el, sid, id, k) => reviewGame(el, sid, id, k), "partien");
 async function copyPgn(hist, tags = {}) {
   const g = new Chess(); hist.forEach(m => g.move(m)); for (const k in tags) g.header(k, tags[k]);
   try { await navigator.clipboard.writeText(g.pgn()); toast("PGN kopiert"); } catch (e) { toast("Kopieren nicht erlaubt"); }
@@ -266,15 +304,21 @@ function eloFromAcpl(a) {
   for (let i = 1; i < ACPL_ELO.length; i++) { const [x1, y1] = ACPL_ELO[i - 1], [x2, y2] = ACPL_ELO[i]; if (a <= x2) return y1 + (y2 - y1) * (a - x1) / (x2 - x1); }
   return ACPL_ELO[ACPL_ELO.length - 1][1];
 }
+// Bedenkzeit: in schnellen Partien sind mehr Fehler normal, ohne Uhr wird strenger bewertet
+function tcKind(tc) {
+  const [m, inc] = String(tc).split("+").map(Number); if (!m) return {name: "Ohne Uhr", label: "Schnellschach", f: 1.15};
+  const est = m * 60 + 40 * (inc || 0); // geschätzte Sekunden pro Spieler wie bei chess.com
+  return est < 180 ? {name: "Bullet", label: "Bullet", f: 0.55} : est < 600 ? {name: "Blitz", label: "Blitz", f: 0.75} : {name: "Schnellschach", label: "Schnellschach", f: 1};
+}
 function guessElo(rec) {
   const me = rec.color, sg = me === "w" ? 1 : -1, loss = [];
   for (let i = 0; i < rec.moves.length; i++) if ((i % 2 === 0 ? "w" : "b") === me) loss.push(clamp(sg * (rec.cpW[i] - rec.cpW[i + 1]), 0, 500)); // Ausreißer gedeckelt
-  const acpl = loss.length ? loss.reduce((a, b) => a + b, 0) / loss.length : 100;
-  let elo = eloFromAcpl(acpl);
+  const acpl = loss.length ? loss.reduce((a, b) => a + b, 0) / loss.length : 100, kind = tcKind(rec.tc);
+  let elo = eloFromAcpl(acpl * kind.f);
   if (rec.res === "w") elo = Math.max(elo, rec.elo - 150); else if (rec.res === "l") elo = Math.min(elo, rec.elo + 250); // Ergebnis zählt leicht mit
   elo = Math.round(clamp(elo, 100, 2900) / 25) * 25;
   const spread = loss.length < 12 ? 300 : loss.length < 25 ? 200 : 150;
-  return {elo, lo: Math.max(100, elo - spread), hi: elo + spread, acpl: Math.round(acpl), n: loss.length};
+  return {elo, lo: Math.max(100, elo - spread), hi: elo + spread, acpl: Math.round(acpl), n: loss.length, kind};
 }
 route("/elo-guesser", el => {
   if (S.live) return go("/partie");
@@ -282,11 +326,11 @@ route("/elo-guesser", el => {
   const avg = last.length ? Math.round(last.reduce((a, x) => a + x.elo, 0) / last.length / 25) * 25 : null;
   const tc = S.guessTc || "10+0";
   el.innerHTML = `<div class="ph">${backBtn("#/spielen")}<div class="grow"><h1>Elo Guesser</h1><p class="sub">Spiel eine ganze Partie gegen einen unbekannten Bot. Danach prüft Stockfish jeden Zug und schätzt, welcher chess.com-Elo dein Spiel entspricht.</p></div>${counters()}</div>
-    <div class="g2"><div class="card"><h3>Neue Partie</h3><p class="mut small" style="margin:6px 0 12px">Gegner und Farbe werden zufällig gewählt. Wer der Bot war, erfährst du erst am Ende.</p>
+    <div class="g2"><div class="card"><h3>Neue Partie</h3><p class="mut small" style="margin:6px 0 12px">Gegner und Farbe werden zufällig gewählt. Wer der Bot war, erfährst du erst am Ende. Die Bewertung passt sich der Bedenkzeit an: Bullet milder, ohne Uhr strenger.</p>
       <div class="mut small">Bedenkzeit</div><div class="chips" id="eTc" style="margin:8px 0 18px">${TCS.map(t => `<button class="chip${tc === t[0] ? " on" : ""}" data-v="${t[0]}">${t[0] === "0" ? t[1] : t[0] + " " + t[1]}</button>`).join("")}</div>
       <button class="btn pri big wide" id="eGo">Partie starten</button></div>
     <div class="card"><h3>Deine Schätzungen</h3>${avg ? `<div class="num" style="margin:8px 0">${avg}</div><p class="mut small">Schnitt der letzten ${last.length} Partien</p>` : `<p class="mut" style="margin-top:8px">Noch keine Partie gespielt.</p>`}
-      <div class="list" style="margin-top:12px">${h.slice(-8).reverse().map(x => `<a class="kv" href="#/elo-guesser/${x.id}"><span>${new Date(x.ts).toLocaleDateString("de-DE")} · ${x.res === "w" ? "Sieg" : x.res === "l" ? "Niederlage" : "Remis"}</span><b>${x.elo}</b></a>`).join("")}</div></div></div>`;
+      <div class="list" style="margin-top:12px">${h.slice(-8).reverse().map(x => `<a class="kv" href="#/elo-guesser/${x.id}"><span>${new Date(x.ts).toLocaleDateString("de-DE")} · ${x.kind || ""} · ${x.res === "w" ? "Sieg" : x.res === "l" ? "Niederlage" : "Remis"}</span><b>${x.elo}</b></a>`).join("")}</div></div></div>`;
   $("#eTc").onclick = e => { const c = e.target.closest("[data-v]"); if (!c) return; S.guessTc = c.dataset.v; save(); $$("#eTc .chip").forEach(x => x.classList.toggle("on", x === c)); };
   $("#eGo").onclick = () => {
     const bot = pick(BOTS.filter(b => b[1] >= 600 && b[1] <= 2200)), t = tcInfo(S.guessTc || "10+0"), color = Math.random() < .5 ? "w" : "b";
@@ -299,14 +343,15 @@ route("/elo-guesser/:id", async (el, sid, id) => {
     el.innerHTML = `<div class="card big-res" style="max-width:520px;margin:40px auto"><h2>Stockfish bewertet deine Partie …</h2><p class="mut" style="margin:8px 0 14px">Jeder Zug wird geprüft.</p><div class="bar"><i id="eP" style="width:0"></i></div></div>`;
     const ok = await analyseGame(rec, (a, b) => { const p = $("#eP"); if (p) p.style.width = pct(a, b) + "%"; }, sid); if (!ok || !alive(sid)) return;
   }
+  if (rec.av !== 2 && rec.cpW) { classify(rec); save(); }
   const r = guessElo(rec), c = (rec.counts && rec.counts[rec.color]) || {};
-  if (!rec.guessed) { rec.guessed = r.elo; S.guessHist = (S.guessHist || []).concat({id: rec.id, ts: rec.ts, elo: r.elo, res: rec.res}).slice(-50); addXP(15, "Elo geschätzt"); save(); }
+  if (!rec.guessed) { rec.guessed = r.elo; S.guessHist = (S.guessHist || []).concat({id: rec.id, ts: rec.ts, elo: r.elo, res: rec.res, kind: r.kind.name}).slice(-50); addXP(15, "Elo geschätzt"); save(); }
   el.innerHTML = `<div class="ph">${backBtn("#/elo-guesser")}<div class="grow"><h1>Elo Guesser</h1><p class="sub">${rec.res === "w" ? "Sieg" : rec.res === "l" ? "Niederlage" : "Remis"} · ${esc(rec.why)}${rec.opening ? " · " + esc(rec.opening) : ""}</p></div>${counters()}</div>
     <div class="card big-res" style="max-width:640px;margin:0 auto;text-align:center"><span class="mut small">DU HAST GESPIELT WIE ETWA</span>
-      <div class="num" style="font-size:64px;margin:6px 0">${r.elo}</div><p class="mut">chess.com-Elo · wahrscheinlich zwischen ${r.lo} und ${r.hi}</p>
+      <div class="num" style="font-size:64px;margin:6px 0">${r.elo}</div><p class="mut">chess.com-${r.kind.label}-Elo · wahrscheinlich zwischen ${r.lo} und ${r.hi}</p><p class="mut small" style="margin-top:4px">Bedenkzeit ${rec.tc === "0" ? "ohne Uhr" : rec.tc}: ${r.kind.f < 1 ? "bei so wenig Zeit werden Fehler milder bewertet" : r.kind.f > 1 ? "mit unbegrenzter Zeit wird strenger bewertet" : "normale Bewertung"}.</p>
       <div class="g3" style="margin:20px 0;text-align:left"><div class="card"><span class="mut small">Genauigkeit</span><div class="num">${rec.acc[rec.color]} %</div></div><div class="card"><span class="mut small">Ø Verlust pro Zug</span><div class="num">${r.acpl}</div><span class="mut small">Centipawns</span></div><div class="card"><span class="mut small">Gegner war</span><div class="num" style="font-size:22px">${esc(rec.realBot || rec.bot)}</div><span class="mut small">${rec.elo} Elo</span></div></div>
-      <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px;margin-bottom:16px">${Object.keys(CLS).map(k => `<span class="pill" style="color:${CLS[k][1]}">${CLS[k][0]} ${c[k] || 0}</span>`).join("")}</div>
-      <p class="mut small">Grobe Schätzung aus ${r.n} eigenen Zügen. Je länger die Partie, desto genauer.</p>
+      <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px;margin-bottom:16px">${Object.keys(CLS).map(k => c[k] ? `<a class="pill cls" href="#/partie/${rec.id}/${k}" style="background:${CLS[k][1]}22;color:${CLS[k][1]}">${CLS[k][2] ? CLS[k][2] + " " : ""}${CLS[k][0]} ${c[k]}</a>` : "").join("")}</div>
+      <p class="mut small">Tippe auf eine Kategorie, um die Züge am Brett zu sehen. Grobe Schätzung aus ${r.n} eigenen Zügen. Je länger die Partie, desto genauer.</p>
       <div class="row" style="justify-content:center;margin-top:18px"><a class="btn" href="#/partie/${rec.id}">Partie ansehen</a><button class="btn pri" id="eAgain">Nochmal spielen</button></div></div>`;
   $("#eAgain").onclick = () => go("/elo-guesser");
 }, "guess");
