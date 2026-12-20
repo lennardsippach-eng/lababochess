@@ -118,8 +118,10 @@ route("/kurs/:id", (el, sid, id) => {
 // Spielt eine Zugfolge: Gegnerzüge automatisch, eigene Züge muss man finden.
 class LineRunner {
   constructor(bd, o) { this.bd = bd; this.o = o; this.pending = null; bd.o.onMove = m => this.pending && this.pending(m); bd.o.movable = () => !!this.pending; }
-  async run(moves, hintArg, skip = 0) { // hint: "arrow" | "after2" | "none" oder Funktion(g) pro Zug; skip: bekannter Anfang
-    const {bd, o} = this; const side = o.side; let g = new Chess(), last = null; for (let i = 0; i < skip; i++) last = g.move(moves[i]); bd.arrows = []; bd.set(g, last);
+  async run(moves, hintArg, skip = 0, anim = 0) { // hint: "arrow" | "after2" | "none" oder Funktion(g) pro Zug; skip: bekannter Anfang; anim: ms pro Halbzug, um den Anfang vorzuspielen
+    const {bd, o} = this; const side = o.side; let g = new Chess(), last = null; bd.arrows = []; bd.marks = []; bd.set(g);
+    for (let i = 0; i < skip; i++) { last = g.move(moves[i]); if (anim) { bd.set(g, last, true); o.onAnim && o.onAnim(g); await sleep(anim); if (!alive(o.sid)) return null; } }
+    if (!anim) bd.set(g, last);
     let mistakes = 0, myIdx = 0;
     for (let i = skip; i < moves.length; i++) {
       if (!alive(o.sid)) return null;
@@ -320,6 +322,7 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   const st = []; let round = 1, ply = 0; const errPly = new Set(); // Halbzüge mit Fehlern, werden am Ende einzeln geübt
   const run = new LineRunner(board, {side, sid,
     onTurn: (k, want, g) => { ply = g.history().length; moveList(g); if (round === 3) return; steps(N, k, st); if (round === 1) { const fresh = !p.seen[posKey(g.fen())]; say(fresh ? explain(g, want) : "Diesen Zug kennst du schon. Spiel ihn ohne Pfeil."); stat(fresh ? "Runde 1 · Neuer Zug, folge dem Pfeil" : "Runde 1 · Bekannter Zug"); } else stat(`Runde 2 · Zug ${k + 1} von ${N} · ohne Pfeile`); },
+    onAnim: g => moveList(g),
     onOpp: (r, g) => { moveList(g); showStats(r.before, r.san, [...bookNext(src, g.history().slice(0, -1)).keys()]); showVar(g, varName);
       const d = round === 1 && dev.find(x => x.k === posKey(r.before) && x.san === r.san);
       if (d) say(`Achtung: Der Gegner spielt hier ${deSan(r.san)} statt ${deSan(d.before)}, das du schon kennst. Darauf reagierst du anders.`, "bad"); },
@@ -341,7 +344,7 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
     const i = drill.shift(); errPly.clear();
     stat(`Fehler üben · noch ${drill.length + 1} Zug${drill.length ? "e" : ""}`);
     say("Hier hattest du einen Fehler. Welcher Zug ist richtig?");
-    const rd = await run.run(moves.slice(0, i + 1), "after2", i); if (!rd || !alive(sid)) return;
+    const rd = await run.run(moves.slice(0, i + 1), "after2", i, 260); if (!rd || !alive(sid)) return;
     if (rd.mistakes) drill.push(i); else { say("Richtig!", "ok"); await sleep(700); if (!alive(sid)) return; }
   }
   // Gelerntes speichern
