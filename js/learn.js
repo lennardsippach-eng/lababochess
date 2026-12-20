@@ -358,7 +358,9 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   addXP(5 + learned * 5, learned ? `${learned} Variante${learned > 1 ? "n" : ""} gelernt` : "Variante wiederholt");
   say(r2.mistakes ? `Geschafft mit ${r2.mistakes} Fehler${r2.mistakes === 1 ? "" : "n"} in Runde 2. Die Variante kommt bald wieder.` : "Perfekt! Ohne Fehler.", "ok");
   stat("Lektion geschafft", "ok");
-  ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a>${fixed != null ? `<button class="btn" id="xAgain">Nochmal</button>` : ""}<button class="btn pri" id="xNext">Nächste Lektion</button>`;
+  ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a>${fixed != null ? `<button class="btn" id="xAgain">Nochmal</button>` : ""}`;
+  $("#xVar").insertAdjacentHTML("afterend", `<button class="btn pri next-big" id="xNext">Nächste Lektion ${ic("next")}</button>`);
+  $("#xNext").scrollIntoView({behavior: "smooth", block: "center"});
   $("#xNext").onclick = () => go(`/lektion/${id}`); if (fixed != null) $("#xAgain").onclick = () => render();
 }
 route("/lektion/:id", (el, sid, id) => lesson(el, sid, id), "kurse");
