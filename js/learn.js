@@ -66,9 +66,11 @@ function videoBoard(host, moves, side, sid, o = {}) {
   host.innerHTML = `<div class="vb"></div><div class="under"><button class="ib" data-v="pp" aria-label="Pause">${ic("pause")}</button><button class="ib" data-v="re" aria-label="Von vorn">${ic("replay")}</button></div>`;
   const bd = new Board(host.firstChild, {flip: side === "b", movable: () => false});
   let paused = false, i = 0, g = new Chess(), stop = false;
+  const reset = () => { g = new Chess(); let r = null; for (i = 0; i < (o.skip || 0); i++) r = g.move(moves[i]); bd.arrows = []; bd.set(g, r); };
+  reset();
   const btn = host.querySelector('[data-v="pp"]');
   btn.onclick = () => { paused = !paused; btn.innerHTML = ic(paused ? "play" : "pause"); btn.setAttribute("aria-label", paused ? "Abspielen" : "Pause"); };
-  host.querySelector('[data-v="re"]').onclick = () => { i = 0; g = new Chess(); bd.arrows = []; bd.set(g); };
+  host.querySelector('[data-v="re"]').onclick = reset;
   (async () => {
     const f = o.fast ? .45 : 1; // Übungen: schnelleres Video
     await sleep(600 * f);
@@ -81,7 +83,7 @@ function videoBoard(host, moves, side, sid, o = {}) {
         const r = g.move(moves[i++]); bd.arrows = []; bd.set(g, r, true); await sleep(750 * f); continue;
       }
       if (o.once) { if (o.onEnd) o.onEnd(); break; }
-      await sleep(2200); if (!alive(sid)) break; i = 0; g = new Chess(); bd.set(g); await sleep(700);
+      await sleep(2200); if (!alive(sid)) break; reset(); await sleep(700);
     }
   })();
   return {stop: () => { stop = true; }, board: bd};
@@ -116,10 +118,10 @@ route("/kurs/:id", (el, sid, id) => {
 // Spielt eine Zugfolge: Gegnerzüge automatisch, eigene Züge muss man finden.
 class LineRunner {
   constructor(bd, o) { this.bd = bd; this.o = o; this.pending = null; bd.o.onMove = m => this.pending && this.pending(m); bd.o.movable = () => !!this.pending; }
-  async run(moves, hintArg) { // hint: "arrow" | "after2" | "none" oder Funktion(g) pro Zug
-    const {bd, o} = this; const side = o.side; let g = new Chess(); bd.arrows = []; bd.set(g);
+  async run(moves, hintArg, skip = 0) { // hint: "arrow" | "after2" | "none" oder Funktion(g) pro Zug; skip: bekannter Anfang
+    const {bd, o} = this; const side = o.side; let g = new Chess(), last = null; for (let i = 0; i < skip; i++) last = g.move(moves[i]); bd.arrows = []; bd.set(g, last);
     let mistakes = 0, myIdx = 0;
-    for (let i = 0; i < moves.length; i++) {
+    for (let i = skip; i < moves.length; i++) {
       if (!alive(o.sid)) return null;
       const want = new Chess(g.fen()).move(moves[i]);
       if (!want) break;
@@ -294,19 +296,26 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
     const m = g0.turn() === side ? [...nx].sort((a, b) => b[1].n - a[1].n)[0][0] : pickOpp(src, g0, moves);
     if (!m || !g0.move(m)) break; moves.push(m); }
   if (!moves.length) return go("/kurs/" + id);
-  const N = myMoveCount(moves, side), varName = nameForLine(moves) || src.name;
+  // Erste neue Stelle: eigener Zug noch nie gespielt oder Gegner weicht ab. Davor wird automatisch gezogen.
+  let from = moves.length; { const g = new Chess(); for (let i = 0; i < moves.length; i++) { const k = posKey(g.fen()), r = g.move(moves[i]);
+    if (r.color === side ? !p.seen[k] : !(p.opp[k] || []).includes(r.san)) { from = i; break; } } }
+  const known = from >= moves.length, skipN = fixed != null || known ? 0 : from;
+  const N = (() => { const g = new Chess(); let n = 0; moves.forEach((m, i) => { if (i >= skipN && g.turn() === side) n++; g.move(m); }); return n; })();
+  const varName = nameForLine(moves) || src.name;
   exShell(el, src, fixed != null ? "Lektion wiederholen" : `Lektion ${p.lessons + 1}`, `${learnedCount(src)} von ${src.ex.length} Varianten gelernt`);
   const v = $("#xVar"); v.hidden = false; v.querySelector("b").textContent = varName;
   const ctl = $("#xCtl");
   // Wo weicht der Gegner von bisher Gelerntem ab?
   const dev = []; { const g = new Chess(); moves.forEach(m => { const k = posKey(g.fen()), r = g.move(m);
     if (g.turn() === side) { const seen = p.opp[k] || []; if (seen.length && !seen.includes(r.san)) dev.push({k, san: r.san, before: seen[0]}); } }); }
-  // 1) Vorschau-Video
+  // 1) Vorschau-Video (bei bekannten Varianten entfällt es; bekannter Anfang wird übersprungen)
   ctl.innerHTML = "";
-  say(dev.length ? `Neue Variante: Der Gegner spielt diesmal ${deSan(dev[0].san)} statt ${deSan(dev[0].before)}. Schau dir an, wie du darauf reagierst.` : "Schau dir die Variante zuerst an."); stat("Vorschau"); steps(N, -1, []);
-  let skip; const skipped = new Promise(r => skip = r);
-  const vb = videoBoard($("#xBoard"), moves, side, sid, {once: true, fast: true, onEnd: () => setTimeout(skip, 500)});
-  await skipped; vb.stop(); if (!alive(sid)) return;
+  if (!known) {
+    say(dev.length ? `Neue Variante: Der Gegner spielt diesmal ${deSan(dev[0].san)} statt ${deSan(dev[0].before)}. Schau dir an, wie du darauf reagierst.` : skipN ? "Den Anfang kennst du schon. Schau dir die neue Fortsetzung an." : "Schau dir die Variante zuerst an."); stat("Vorschau"); steps(N, -1, []);
+    let skip; const skipped = new Promise(r => skip = r);
+    const vb = videoBoard($("#xBoard"), moves, side, sid, {once: true, fast: true, skip: skipN, onEnd: () => setTimeout(skip, 500)});
+    await skipped; vb.stop(); if (!alive(sid)) return;
+  }
   $("#xBoard").innerHTML = ""; const board = new Board($("#xBoard"), {flip: side === "b"});
   const st = []; let round = 1;
   const run = new LineRunner(board, {side, sid,
@@ -319,10 +328,12 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   });
   // 2) Runde 1: neue Züge mit Pfeil, bekannte aus dem Kopf (Pfeil nach 2 Fehlern)
   ctl.innerHTML = `<button class="btn" id="xRe">Neu starten</button>`; $("#xRe").onclick = () => render();
-  const r1 = await run.run(moves, g => p.seen[posKey(g.fen())] ? "after2" : "arrow"); if (!r1 || !alive(sid)) return;
-  // 3) Runde 2: dieselbe Variante komplett ohne Pfeile
-  round = 2; st.length = 0; say("Jetzt die ganze Variante noch einmal, ganz ohne Pfeile.", "ok"); await sleep(1300); if (!alive(sid)) return;
-  const r2 = await run.run(moves, "after2"); if (!r2 || !alive(sid)) return;
+  if (!known) { const r1 = await run.run(moves, g => p.seen[posKey(g.fen())] ? "after2" : "arrow", skipN); if (!r1 || !alive(sid)) return; }
+  // 3) Runde 2: ohne Pfeile (bekannte Varianten: nur dieser eine Durchgang)
+  round = 2; st.length = 0;
+  if (!known) { say(skipN ? "Jetzt die neue Fortsetzung noch einmal, ganz ohne Pfeile." : "Jetzt die ganze Variante noch einmal, ganz ohne Pfeile.", "ok"); await sleep(1300); if (!alive(sid)) return; }
+  else say("Diese Variante kennst du. Spiel sie einmal ohne Pfeile.");
+  const r2 = await run.run(moves, "after2", skipN); if (!r2 || !alive(sid)) return;
   // Gelerntes speichern
   { const g = new Chess(); moves.forEach(m => { const k = posKey(g.fen()), r = g.move(m);
     if (r.color === side) p.seen[k] = 1; else { const a = p.opp[k] = p.opp[k] || []; if (!a.includes(r.san)) a.push(r.san); } }); }
@@ -332,7 +343,7 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   p.lessons++; p.updated = Date.now(); save(); onboard("learn"); routineTick("learn");
   if (learned && Object.keys(p.ex).length === src.ex.length) { achieve("course_" + id, "Kurs abgeschlossen: " + src.name, 30); confetti(); }
   addXP(5 + learned * 5, learned ? `${learned} Variante${learned > 1 ? "n" : ""} gelernt` : "Variante wiederholt");
-  say(r2.mistakes ? `Geschafft mit ${r2.mistakes} Fehler${r2.mistakes === 1 ? "" : "n"} in Runde 2. Die Variante kommt bald wieder.` : "Perfekt! Die ganze Variante ohne Fehler.", "ok");
+  say(r2.mistakes ? `Geschafft mit ${r2.mistakes} Fehler${r2.mistakes === 1 ? "" : "n"} in Runde 2. Die Variante kommt bald wieder.` : "Perfekt! Ohne Fehler.", "ok");
   stat("Lektion geschafft", "ok");
   ctl.innerHTML = `<a class="btn" href="#/kurs/${id}">Zum Kurs</a>${fixed != null ? `<button class="btn" id="xAgain">Nochmal</button>` : ""}<button class="btn pri" id="xNext">Nächste Lektion</button>`;
   $("#xNext").onclick = () => go(`/lektion/${id}`); if (fixed != null) $("#xAgain").onclick = () => render();
