@@ -1,5 +1,5 @@
 // LababoChess Offline-Cache. Bei Änderungen an den Dateien VERSION erhöhen.
-const VERSION = "lababochess-v11";
+const VERSION = "lababochess-v12";
 const FILES = [
   "./", "index.html", "css/app.css", "manifest.webmanifest",
   ...["data-openings", "data-courses", "data-puzzles", "data-eco", "data-stats", "core", "board", "home", "learn", "train", "play", "main"].map(f => `js/${f}.js`),
