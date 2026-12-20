@@ -317,13 +317,13 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
     await skipped; vb.stop(); if (!alive(sid)) return;
   }
   $("#xBoard").innerHTML = ""; const board = new Board($("#xBoard"), {flip: side === "b"});
-  const st = []; let round = 1;
+  const st = []; let round = 1, ply = 0; const errPly = new Set(); // Halbzüge mit Fehlern, werden am Ende einzeln geübt
   const run = new LineRunner(board, {side, sid,
-    onTurn: (k, want, g) => { steps(N, k, st); moveList(g); if (round === 1) { const fresh = !p.seen[posKey(g.fen())]; say(fresh ? explain(g, want) : "Diesen Zug kennst du schon. Spiel ihn ohne Pfeil."); stat(fresh ? "Runde 1 · Neuer Zug, folge dem Pfeil" : "Runde 1 · Bekannter Zug"); } else stat(`Runde 2 · Zug ${k + 1} von ${N} · ohne Pfeile`); },
+    onTurn: (k, want, g) => { ply = g.history().length; moveList(g); if (round === 3) return; steps(N, k, st); if (round === 1) { const fresh = !p.seen[posKey(g.fen())]; say(fresh ? explain(g, want) : "Diesen Zug kennst du schon. Spiel ihn ohne Pfeil."); stat(fresh ? "Runde 1 · Neuer Zug, folge dem Pfeil" : "Runde 1 · Bekannter Zug"); } else stat(`Runde 2 · Zug ${k + 1} von ${N} · ohne Pfeile`); },
     onOpp: (r, g) => { moveList(g); showStats(r.before, r.san, [...bookNext(src, g.history().slice(0, -1)).keys()]); showVar(g, varName);
       const d = round === 1 && dev.find(x => x.k === posKey(r.before) && x.san === r.san);
       if (d) say(`Achtung: Der Gegner spielt hier ${deSan(r.san)} statt ${deSan(d.before)}, das du schon kennst. Darauf reagierst du anders.`, "bad"); },
-    onBad: (k, w, legal) => { st[k] = "err"; steps(N, k, st); say(legal ? (w >= 2 ? "Folge dem Pfeil." : "Nicht der Zug dieser Variante. Noch ein Versuch.") : "Das ist kein legaler Zug.", "bad"); },
+    onBad: (k, w, legal) => { errPly.add(ply); if (round !== 3) { st[k] = "err"; steps(N, k, st); } say(legal ? (w >= 2 ? "Folge dem Pfeil." : "Nicht der Zug dieser Variante. Noch ein Versuch.") : "Das ist kein legaler Zug.", "bad"); },
     onGood: (k, r, g, w) => { if (!w) st[k] = "done"; steps(N, k + 1, st); moveList(g); showStats(r.before, r.san); showVar(g, varName); },
   });
   // 2) Runde 1: neue Züge mit Pfeil, bekannte aus dem Kopf (Pfeil nach 2 Fehlern)
@@ -334,6 +334,16 @@ async function lesson(el, sid, id, fixed) { // fixed: Index einer gelernten Vari
   if (!known) { say(skipN ? "Jetzt die neue Fortsetzung noch einmal, ganz ohne Pfeile." : "Jetzt die ganze Variante noch einmal, ganz ohne Pfeile.", "ok"); await sleep(1300); if (!alive(sid)) return; }
   else say("Diese Variante kennst du. Spiel sie einmal ohne Pfeile.");
   const r2 = await run.run(moves, "after2", skipN); if (!r2 || !alive(sid)) return;
+  // 4) Fehlerzüge einzeln nachüben, bis jeder einmal ohne Fehler sitzt
+  const drill = [...errPly].sort((a, b) => a - b), errN = drill.length;
+  if (errN) { round = 3; say(`Bestanden! Jetzt noch ${errN === 1 ? "der Zug" : `die ${errN} Züge`}, bei ${errN === 1 ? "dem" : "denen"} du einen Fehler hattest.`, "ok"); await sleep(1500); if (!alive(sid)) return; }
+  while (drill.length) {
+    const i = drill.shift(); errPly.clear();
+    stat(`Fehler üben · noch ${drill.length + 1} Zug${drill.length ? "e" : ""}`);
+    say("Hier hattest du einen Fehler. Welcher Zug ist richtig?");
+    const rd = await run.run(moves.slice(0, i + 1), "after2", i); if (!rd || !alive(sid)) return;
+    if (rd.mistakes) drill.push(i); else { say("Richtig!", "ok"); await sleep(700); if (!alive(sid)) return; }
+  }
   // Gelerntes speichern
   { const g = new Chess(); moves.forEach(m => { const k = posKey(g.fen()), r = g.move(m);
     if (r.color === side) p.seen[k] = 1; else { const a = p.opp[k] = p.opp[k] || []; if (!a.includes(r.san)) a.push(r.san); } }); }
