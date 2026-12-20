@@ -418,17 +418,19 @@ route("/meine-patzer/los", async (el, sid) => {
     const p = S.patzer[0];
     shell(el, "#/meine-patzer", "Meine Patzer", `${S.patzer.length} offen · gespielt wurde ${esc(deSan(p.played))}`);
     const g = new Chess(p.fen); const bd = new Board($("#xBoard"), {flip: p.side === "b", game: g, side: p.side, movable: () => !busy});
-    let busy = false; say("Hier hast du gepatzt. Finde einen guten Zug, es muss nicht der allerbeste sein.");
+    const pm = new Chess(p.fen).move(p.played), red = pm ? [[pm.from, pm.to, "r"]] : []; // roter Pfeil: der Original-Patzer
+    bd.arrows = red.slice(); bd.drawArrows();
+    let busy = false; say("Hier hast du gepatzt, der rote Pfeil zeigt deinen Zug. Finde einen guten Zug, es muss nicht der allerbeste sein.");
     $("#xCtl").innerHTML = `<button class="btn" id="mpH">${ic("bulb")} Lösung zeigen</button><button class="btn" id="mpS">Später</button>`;
     $("#mpS").onclick = () => { S.patzer.push(S.patzer.shift()); save(); loop(); };
-    $("#mpH").onclick = () => { const u = uciMove(p.best); bd.arrows = [[u.from, u.to, "g"]]; bd.drawArrows(); p.ok = 0; save(); };
+    $("#mpH").onclick = () => { const u = uciMove(p.best); bd.arrows = [...red, [u.from, u.to, "g"]]; bd.drawArrows(); p.ok = 0; save(); };
     const m = await new Promise(res => { bd.o.onMove = res; }); if (!alive(sid)) return; busy = true;
-    const t = new Chess(p.fen); const r = t.move(m); bd.set(t, r, true);
+    const t = new Chess(p.fen); const r = t.move(m); bd.arrows = []; bd.set(t, r, true);
     let good = uciOf(r) === p.best;
     if (!good) { stat("Engine prüft …"); const e = await Engine.eval(t.fen(), 800, sid); if (!alive(sid)) return; const ev = -e.cp;
       good = ev >= p.bestCp - 120 || winPct(ev) >= winPct(p.bestCp) - 8 || ev >= 300; } // jeder klar gute Zug zählt
     if (good) { p.ok = (p.ok || 0) + 1; addXP(6, null); onboard("train"); if (p.ok >= 2) { S.patzer.shift(); toast("Patzer erledigt!"); } else S.patzer.push(S.patzer.shift()); }
-    else { p.ok = 0; S.patzer.push(S.patzer.shift()); const u = uciMove(p.best); bd.arrows = [[u.from, u.to, "g"]]; bd.drawArrows(); }
+    else { p.ok = 0; S.patzer.push(S.patzer.shift()); const u = uciMove(p.best); bd.arrows = [...red, [u.from, u.to, "g"]]; bd.drawArrows(); }
     save(); say(good ? "Sehr gut, das ist besser!" : `Noch nicht. Besser war ${deSan(new Chess(p.fen).move(uciMove(p.best)).san)}.`, good ? "ok" : "bad");
     $("#xCtl").innerHTML = `<button class="btn pri" id="mpN">Weiter</button>`; $("#mpN").onclick = loop;
   };
