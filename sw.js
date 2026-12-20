@@ -1,5 +1,5 @@
 // LababoChess Offline-Cache. Bei Änderungen an den Dateien VERSION erhöhen.
-const VERSION = "lababochess-v5";
+const VERSION = "lababochess-v6";
 const FILES = [
   "./", "index.html", "css/app.css", "manifest.webmanifest",
   ...["data-openings", "data-courses", "data-puzzles", "data-eco", "data-stats", "core", "board", "home", "learn", "train", "play", "main"].map(f => `js/${f}.js`),
@@ -24,7 +24,9 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   const key = e.request.mode === "navigate" ? "index.html" : e.request;
   e.respondWith(caches.open(VERSION).then(async cache => {
-    try { const r = await fetch(e.request); if (r.ok) cache.put(key, r.clone()); return r; }
+    // no-cache: beim Server nachfragen (ETag), damit Updates sofort ankommen
+    const req = e.request.mode === "navigate" ? new Request(e.request.url) : e.request;
+    try { const r = await fetch(req, {cache: "no-cache"}); if (r.ok) cache.put(key, r.clone()); return r; }
     catch (x) { return (await cache.match(key, {ignoreSearch: true})) || new Response("Offline", {status: 503}); }
   }));
 });
