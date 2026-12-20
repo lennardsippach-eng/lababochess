@@ -149,7 +149,7 @@ a.card:hover,button.card:hover{border-color:var(--ln2);background:#0d1628}
 .status{font-weight:800;min-height:1.5em;font-size:16px}
 .status.ok{color:var(--ok)}.status.bad{color:var(--bad)}
 .coach{display:flex;gap:12px;align-items:flex-start}
-.coach img{width:44px;height:44px;flex:none;filter:drop-shadow(0 4px 8px #0009)}
+.coach img{width:52px;height:52px;flex:none;border-radius:50%;object-fit:cover;border:2px solid #3b82f6;box-shadow:0 4px 12px #0009}
 .bubble{background:var(--pn2);border:1px solid var(--ln2);border-radius:4px 16px 16px 16px;padding:11px 14px;font-weight:600;flex:1;min-height:46px}
 .bubble.ok{border-color:#34d39966}.bubble.bad{border-color:#f43f5e66}
 .steps{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:12px}
