@@ -145,7 +145,7 @@ class LineRunner {
     return {mistakes, game: g};
   }
 }
-const coachImg = `<img src="coach.jpg" alt="Coach">`;
+const coachImg = `<img src="coach.png" alt="Coach">`;
 const myMoveCount = (moves, side) => { const g = new Chess(); let n = 0; for (const m of moves) { if (g.turn() === side) n++; if (!g.move(m)) break; } return n; };
 function exShell(el, src, title, sub) {
   el.innerHTML = `<div class="ph">${backBtn("#/kurs/" + src.id, "Zurück zum Kurs")}<div class="grow"><span class="pill">${esc(src.name)}</span><h1 style="font-size:clamp(20px,2.6vw,28px);margin-top:6px">${esc(title)}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}</div>${counters()}</div>
